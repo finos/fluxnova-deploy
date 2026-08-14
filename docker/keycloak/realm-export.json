@@ -1,0 +1,172 @@
+{
+  "realm": "fluxnova",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": true,
+  "verifyEmail": false,
+  "resetPasswordAllowed": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "rememberMe": true,
+  "bruteForceProtected": true,
+  "failureFactor": 10,
+  "maxDeltaTimeSeconds": 43200,
+  "defaultGroups": ["/fluxnova-users"],
+
+  "groups": [
+    { "name": "fluxnova-users", "path": "/fluxnova-users" },
+    { "name": "fluxnova-admin", "path": "/fluxnova-admin" }
+  ],
+
+  "roles": {
+    "realm": [
+      { "name": "offline_access", "description": "Allows the user to request offline tokens" },
+      { "name": "fluxnova-user", "description": "Baseline demo-site user role, granted limited seeded authorizations" },
+      { "name": "fluxnova-admin", "description": "Full administrator role, mapped via Run's admin-auth property" }
+    ]
+  },
+
+  "users": [
+    {
+      "username": "demo-admin@fluxnova.local",
+      "firstName": "Demo",
+      "lastName": "Admin",
+      "email": "demo-admin@fluxnova.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "demo-admin", "temporary": false }],
+      "groups": ["/fluxnova-users", "/fluxnova-admin"],
+      "realmRoles": ["offline_access", "fluxnova-admin"]
+    },
+    {
+      "username": "demo-user@fluxnova.local",
+      "firstName": "Demo",
+      "lastName": "User",
+      "email": "demo-user@fluxnova.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "demo-user", "temporary": false }],
+      "groups": ["/fluxnova-users"],
+      "realmRoles": ["offline_access", "fluxnova-user"]
+    }
+  ],
+
+  "clients": [
+    {
+      "clientId": "fluxnova-engine",
+      "secret": "engine-secret",
+      "enabled": true,
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": true,
+      "redirectUris": [
+        "https://demo.fluxnova.local/login/oauth2/code/keycloak",
+        "https://demo.fluxnova.local/*"
+      ],
+      "webOrigins": ["https://demo.fluxnova.local"],
+      "defaultClientScopes": ["web-origins", "profile", "roles", "email"],
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "groups",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "preferred_username",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "username",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "fluxnova-control-center",
+      "secret": "control-center-secret",
+      "enabled": true,
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "fullScopeAllowed": true,
+      "redirectUris": ["https://demo.fluxnova.local/*"],
+      "webOrigins": ["https://demo.fluxnova.local"],
+      "defaultClientScopes": ["web-origins", "profile", "roles", "email"],
+      "optionalClientScopes": ["offline_access"],
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "groups",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "preferred_username",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "username",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    }
+  ],
+
+  "identityProviders": [
+    {
+      "alias": "github",
+      "providerId": "github",
+      "enabled": false,
+      "trustEmail": true,
+      "storeToken": false,
+      "addReadTokenRoleOnCreate": false,
+      "config": {
+        "clientId": "",
+        "clientSecret": "",
+        "defaultScope": "user:email"
+      }
+    },
+    {
+      "alias": "google",
+      "providerId": "google",
+      "enabled": false,
+      "trustEmail": true,
+      "storeToken": false,
+      "addReadTokenRoleOnCreate": false,
+      "config": {
+        "clientId": "",
+        "clientSecret": "",
+        "defaultScope": "openid email profile"
+      }
+    }
+  ]
+}
