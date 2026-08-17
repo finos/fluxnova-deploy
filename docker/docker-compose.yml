@@ -32,6 +32,7 @@ services:
       FLUXNOVA_RUN_OPTIONS: "--oauth2 --rest --webapps"
       FLUXNOVA_BPM_WEBAPP_APPLICATION_PATH: "/fluxnova-monitoring"
       FLUXNOVA_BPM_AUTHORIZATION_ENABLED: "true"
+      FLUXNOVA_BPM_RUN_AUTH_ENABLED: "false"
       FLUXNOVA_BPM_FILTER_CREATE: "All tasks"
 
       # Tomcat sits behind the nginx "ingress", which terminates TLS; without
@@ -41,15 +42,10 @@ services:
       SERVER_FORWARD_HEADERS_STRATEGY: "framework"
 
       # Run's built-in administrator-authorization plugin: members of this
+      # Run's built-in administrator-authorization plugin: members of this
       # group get full admin, everyone else keeps the seeded, limited grants.
       FLUXNOVA_BPM_RUN_ADMIN_AUTH_ENABLED: "true"
       FLUXNOVA_BPM_RUN_ADMIN_AUTH_ADMINISTRATOR_GROUP_NAME: "fluxnova-admin"
-
-      # Fluxnova's own group model is otherwise empty for OIDC-authenticated
-      # users; this maps Keycloak's "groups" claim (see the client's
-      # protocolMapper in realm-export.json) into it, which is what our
-      # seeded fluxnova-users/-admin authorizations are actually checked against.
-      FLUXNOVA_BPM_OAUTH2_IDENTITY_PROVIDER_GROUP_NAME_ATTRIBUTE: "groups"
 
       # Spring Security OAuth2/OIDC client (loaded onto the classpath by --oauth2).
       # Endpoints are configured explicitly (no issuer-uri) so Spring never has
@@ -66,6 +62,8 @@ services:
       SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_USER_INFO_URI: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/userinfo"
       SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/certs"
       SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_USER_NAME_ATTRIBUTE: "preferred_username"
+      FLUXNOVA_BPM_OAUTH2_IDENTITY_PROVIDER_GROUP_NAME_ATTRIBUTE: "groups"
+
     volumes:
       - ./engine/docker-script.sh:/fluxnova/docker-script.sh:ro
     networks:
