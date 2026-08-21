@@ -3,6 +3,41 @@ env:
   FLUXNOVA_HOST: "fluxnova.example.com"
   FLUXNOVA_BPM_WEBAPP_APPLICATION_PATH: "/fluxnova-monitoring"
 
+# OIDC SSO against the Keycloak realm deployed from helm-charts-keycloak/.
+# The Run image bundles the OAuth2/OIDC security module; it is activated
+# with the --oauth2 startup argument and configured via the env vars
+# rendered from this block (see templates/deployment.yaml).
+auth:
+  # Set to false to run the engine unauthenticated (previous sandbox posture).
+  enabled: true
+
+  # Startup arguments appended to the Run image entrypoint when enabled.
+  startupArgs:
+    - "--oauth2"
+
+  # OIDC issuer (Keycloak realm) and client registered in the realm import
+  # (see helm-charts-keycloak/keycloak/values.yaml -> realm.clients.engine).
+  issuerUri: "https://auth.fluxnova.finos.org/realms/fluxnova"
+  clientId: "fluxnova-engine"
+  scope: "openid,profile,email"
+
+  # Client secret read from a Kubernetes Secret - same Secret that feeds the
+  # Keycloak realm import, so the two always agree.
+  clientSecret:
+    secretName: "fluxnova-oidc-clients"
+    secretKey: "FXN_ENGINE_OIDC_CLIENT_SECRET"
+
+  # Token claim carrying the user's Keycloak groups (set by the realm's
+  # group-membership protocol mapper).
+  groupNameAttribute: "groups"
+
+  # Run's built-in admin-auth: members of this group get full admin
+  # authorizations. Self-registered users land in the realm's default group
+  # instead and only get the seeded, limited authorizations.
+  adminAuth:
+    enabled: true
+    groupName: "fluxnova-admin"
+
 # Database configuration.
 database:
   # Set to true to enable injection of DB_* env vars
@@ -14,7 +49,9 @@ database:
   driver: "org.postgresql.Driver"
 
 image:
-  name: finos/fluxnova-springboot-demo
+  # Official Run distribution - bundles the OAuth2/OIDC security module
+  # required by the auth block above (the springboot-demo image does not).
+  name: finos/fluxnova-bpm-platform
   tag: latest
   pullPolicy: Always
 

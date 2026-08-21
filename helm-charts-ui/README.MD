@@ -1,7 +1,7 @@
-# FluxNova Control Center UI – Helm Charts
+# Fluxnova Control Center UI – Helm Charts
 
-This directory contains the Helm chart for deploying the **FluxNova Control Center UI** on Kubernetes.  
-The UI is a separate workload from the FluxNova engine (see `helm-charts-engine/`) and runs on a different port.
+This directory contains the Helm chart for deploying the **Fluxnova Control Center UI** on Kubernetes.  
+The UI is a separate workload from the Fluxnova engine (see `helm-charts-engine/`) and runs on a different port.
 
 | Component | Docker image | Port | Path |
 |-----------|-------------|------|------|
@@ -127,6 +127,19 @@ kubectl port-forward -n fluxnova-ns pod/$POD 4000:4000
 | `ingress.path` | `/control-center(/\|$)(.*)` | Path regex for the nginx Ingress rule |
 | `replicaCount` | `1` | Number of UI pod replicas |
 | `imagePullSecrets` | `[]` | Pull secrets (needed for private Docker Hub images) |
+| `auth.enabled` | `true` | Enable native OIDC login (`FXN_AUTH_STRATEGY=oidc`) against the shared Keycloak realm |
+| `auth.issuer` | `https://auth.fluxnova.finos.org/realms/fluxnova` | OIDC issuer (see `../helm-charts-keycloak/`) |
+| `auth.existingSecret` | `fluxnova-oidc-clients` | Secret holding the OIDC client secret and session secret |
+
+---
+
+## Authentication (OIDC)
+
+With `auth.enabled=true` the Control Center logs users in via OIDC against the same Keycloak
+realm as the engine — one registration, shared SSO session. The user's token is forwarded to
+the engine per request, preserving per-user authorization and audit attribution. Deploy
+Keycloak and create the `fluxnova-oidc-clients` Secret first — see
+[`../helm-charts-keycloak/README.MD`](../helm-charts-keycloak/README.MD).
 
 ---
 
@@ -139,6 +152,9 @@ so that nginx evaluates the more specific `/control-center` path before the engi
 ```
 https://demo.fluxnova.finos.org/                  → engine UI        (port 8080)
 https://demo.fluxnova.finos.org/engine-rest        → engine REST API   (port 8080)
+https://demo.fluxnova.finos.org/oauth2             → engine OIDC endpoints (port 8080)
+https://demo.fluxnova.finos.org/login/oauth2       → engine OIDC login flow (port 8080)
+https://demo.fluxnova.finos.org/logout             → engine SSO logout (port 8080)
 https://demo.fluxnova.finos.org/control-center     → control center UI (port 4000, prefix stripped → /)
 https://demo.fluxnova.finos.org/control-center/foo → control center UI (port 4000, prefix stripped → /foo)
 ```

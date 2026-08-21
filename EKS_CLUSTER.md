@@ -95,7 +95,25 @@ kubectl apply -f helm-charts-engine/certificate.yaml -n fluxnova-ns
 kubectl apply -f helm-charts-engine/ingress-tls.yaml -n fluxnova-ns
 ```
 
-11. Setup ingress basic auth
+10. Install Keycloak (identity provider)
+
+The demo site uses Keycloak at `auth.fluxnova.finos.org` for self-registration and OIDC SSO
+across the engine and Control Center UIs. Follow `helm-charts-keycloak/README.MD` to create
+the required secrets (`keycloak-admin`, `keycloak-db`, `fluxnova-oidc-clients`), apply the
+certificate, and install the chart:
+
+```
+kubectl apply -f helm-charts-keycloak/certificate.yaml -n fluxnova-ns
+helm upgrade --install keycloak --namespace fluxnova-ns ./helm-charts-keycloak/keycloak
+```
+
+A DNS record for `auth.fluxnova.finos.org` must point at the nginx ingress load balancer
+(same target as `demo.fluxnova.finos.org`).
+
+11. (Legacy) Setup ingress basic auth
+
+> Superseded by Keycloak OIDC login (step 10). Kept for reference only.
+
 ```
 htpasswd -c auth us3r
 kubectl create secret generic basic-auth  --from-file=auth

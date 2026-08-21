@@ -1,0 +1,171 @@
+replicaCount: 1
+
+image:
+  name: quay.io/keycloak/keycloak
+  tag: "26.3"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: "keycloak"
+
+# Environment variables passed verbatim to the Keycloak container.
+# KC_HOSTNAME must be the public URL of the identity provider.
+env:
+  KC_HOSTNAME: "https://auth.fluxnova.finos.org"
+  # TLS terminates at the nginx ingress; Keycloak serves plain HTTP inside
+  # the cluster and trusts the X-Forwarded-* headers set by nginx.
+  KC_HTTP_ENABLED: "true"
+  KC_PROXY_HEADERS: "xforwarded"
+  # Expose /health/* on the management port (9000) for the probes below.
+  KC_HEALTH_ENABLED: "true"
+
+# Bootstrap admin credentials for the Keycloak master realm.
+# One Kubernetes Secret containing KC_BOOTSTRAP_ADMIN_USERNAME and
+# KC_BOOTSTRAP_ADMIN_PASSWORD, loaded via envFrom.secretRef.
+admin:
+  envFromSecretName: "keycloak-admin"
+
+# Database configuration (PostgreSQL).
+database:
+  # Set to true to enable injection of KC_DB* env vars.
+  enabled: true
+  vendor: "postgres"
+  # One Kubernetes Secret containing KC_DB_URL, KC_DB_USERNAME, KC_DB_PASSWORD.
+  # This Secret will be loaded into the container using envFrom.secretRef.
+  envFromSecretName: "keycloak-db"
+
+# One Kubernetes Secret with the values referenced by ${...} placeholders in
+# the realm import file (client secrets, SMTP password, social login apps):
+#   FXN_ENGINE_OIDC_CLIENT_SECRET          - engine OIDC client secret
+#   FXN_CONTROL_CENTER_OIDC_CLIENT_SECRET  - Control Center OIDC client secret
+#   FXN_SMTP_PASSWORD                      - only if realm.smtp.enabled
+#   FXN_GITHUB_CLIENT_ID / FXN_GITHUB_CLIENT_SECRET - only if github broker enabled
+#   FXN_GOOGLE_CLIENT_ID / FXN_GOOGLE_CLIENT_SECRET - only if google broker enabled
+realmSecrets:
+  envFromSecretName: "fluxnova-oidc-clients"
+
+# The Fluxnova realm, imported on first startup via `--import-realm`.
+# NOTE: Keycloak only imports a realm that does not exist yet. Changes made
+# here after the first deployment are NOT applied to a running realm -
+# apply them through the Keycloak admin console, or delete and re-import.
+realm:
+  # Set to false to skip the realm-import ConfigMap and the --import-realm flag.
+  import: true
+  name: fluxnova
+  displayName: "Fluxnova Sandbox"
+  # Public URL of the demo site - used for client redirect URIs / web origins.
+  appUrl: "https://demo.fluxnova.finos.org"
+
+  # Self-registration for sandbox visitors.
+  registration:
+    enabled: true
+    emailAsUsername: true
+    # Requires realm.smtp.enabled=true; automatically downgraded to false
+    # in the rendered realm file when SMTP is not configured.
+    verifyEmail: true
+
+  # Anti-abuse: lock accounts after repeated failed logins.
+  bruteForceProtected: true
+
+  groups:
+    # Members of this group get full admin rights in the engine
+    # (mapped via the engine's admin-auth group name).
+    admin: "fluxnova-admin"
+    # Every self-registered user lands in this group; seed limited
+    # authorizations for it in the engine.
+    default: "fluxnova-users"
+
+  clients:
+    engine:
+      clientId: "fluxnova-engine"
+      # secret is resolved at import time from ${FXN_ENGINE_OIDC_CLIENT_SECRET}
+    controlCenter:
+      clientId: "fluxnova-control-center"
+      # secret is resolved at import time from ${FXN_CONTROL_CENTER_OIDC_CLIENT_SECRET}
+
+  # Outgoing mail for registration email verification / password reset.
+  # Disabled until SMTP credentials are available; password is resolved at
+  # import time from ${FXN_SMTP_PASSWORD}.
+  smtp:
+    enabled: false
+    host: ""
+    port: "587"
+    from: "noreply@fluxnova.finos.org"
+    fromDisplayName: "Fluxnova Sandbox"
+    starttls: true
+    auth: true
+    user: ""
+
+  # Social login via identity brokering. Disabled until FINOS-owned OAuth
+  # apps exist; client ids/secrets are resolved at import time from the
+  # ${FXN_GITHUB_*} / ${FXN_GOOGLE_*} placeholders.
+  identityProviders:
+    github:
+      enabled: false
+    google:
+      enabled: false
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+
+podSecurityContext: {}
+
+securityContext: {}
+
+service:
+  type: ClusterIP
+  port: 8080
+  # Keycloak management interface (health/metrics)
+  managementPort: 9000
+
+ingress:
+  enabled: true
+  name: keycloak-tls
+  className: nginx
+  host: auth.fluxnova.finos.org
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-cloudflare"
+    # Keycloak responses carry large headers/cookies; the nginx defaults
+    # are too small and cause intermittent 502s without this.
+    nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"
+  tls:
+    enabled: true
+    secretName: keycloak-tls
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 768Mi
+  limits:
+    memory: 1536Mi
+
+startupProbe:
+  httpGet:
+    path: /health/started
+    port: management
+  periodSeconds: 5
+  failureThreshold: 60
+
+livenessProbe:
+  httpGet:
+    path: /health/live
+    port: management
+  periodSeconds: 15
+
+readinessProbe:
+  httpGet:
+    path: /health/ready
+    port: management
+  periodSeconds: 10
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}

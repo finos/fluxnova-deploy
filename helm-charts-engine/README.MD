@@ -73,3 +73,22 @@ This repository includes Helm charts for deploying the application using Kuberne
    kubectl get deployments -n fluxnova-ns
    kubectl get pods -n fluxnova-ns
    ```
+
+## Authentication (OIDC)
+
+The chart deploys the official `finos/fluxnova-bpm-platform` Run image with its bundled
+OAuth2/OIDC security module activated (`--oauth2`) and configured against the Keycloak
+realm at `https://auth.fluxnova.finos.org/realms/fluxnova` (see `../helm-charts-keycloak/`).
+
+- Self-registered users land in the realm's `fluxnova-users` group; seed limited
+  authorizations for that group in the engine.
+- Members of `fluxnova-admin` get full admin rights via the Run image's built-in
+  admin-auth group mapping (`auth.adminAuth.groupName`).
+- The OIDC client secret is read from the `fluxnova-oidc-clients` Kubernetes Secret
+  (key `FXN_ENGINE_OIDC_CLIENT_SECRET`) — the same Secret that feeds the Keycloak
+  realm import, so the values always agree.
+- Deploy Keycloak and create its secrets **before** enabling `auth.enabled` here,
+  otherwise the engine cannot resolve the issuer on startup.
+- To run unauthenticated (previous sandbox posture), set `auth.enabled=false`.
+
+All settings live under the `auth:` block in `fluxnova/values.yaml`.

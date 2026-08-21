@@ -42,6 +42,28 @@ spec:
             - name: {{ $name | quote }}
               value: {{ $value | quote }}
             {{- end }}
+
+            {{- /* OIDC login against the shared Keycloak realm (see .Values.auth). */}}
+            {{- if .Values.auth.enabled }}
+            - name: FXN_AUTH_STRATEGY
+              value: {{ .Values.auth.strategy | quote }}
+            - name: FXN_OIDC_ISSUER
+              value: {{ .Values.auth.issuer | quote }}
+            - name: FXN_OIDC_CLIENT_ID
+              value: {{ .Values.auth.clientId | quote }}
+            - name: FXN_APP_URL
+              value: {{ .Values.auth.appUrl | quote }}
+            - name: FXN_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.existingSecret | quote }}
+                  key: {{ .Values.auth.clientSecretKey | quote }}
+            - name: FXN_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.existingSecret | quote }}
+                  key: {{ .Values.auth.sessionSecretKey | quote }}
+            {{- end }}
             - name: HOST_IP
               valueFrom:
                 fieldRef:

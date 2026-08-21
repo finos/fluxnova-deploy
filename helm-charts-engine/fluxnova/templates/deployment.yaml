@@ -38,6 +38,12 @@ spec:
           image: "{{ .Values.image.name }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
 
+          {{- /* Activate the OAuth2/OIDC security module bundled in the Run image. */}}
+          {{- if and .Values.auth.enabled .Values.auth.startupArgs }}
+          args:
+            {{- toYaml .Values.auth.startupArgs | nindent 12 }}
+          {{- end }}
+
           {{- /* Load DB env vars from one Secret (DB_URL, DB_USERNAME, DB_PASSWORD). */}}
           {{- if and .Values.database.enabled .Values.database.envFromSecretName }}
           envFrom:
@@ -54,6 +60,37 @@ spec:
             {{- if and .Values.database.enabled .Values.database.driver }}
             - name: DB_DRIVER
               value: {{ .Values.database.driver | quote }}
+            {{- end }}
+
+            {{- /* OIDC SSO configuration (see .Values.auth). */}}
+            {{- if .Values.auth.enabled }}
+            - name: FLUXNOVA_BPM_RUN_AUTH_ENABLED
+              value: "true"
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_ISSUER_URI
+              value: {{ .Values.auth.issuerUri | quote }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_KEYCLOAK_PROVIDER
+              value: "keycloak"
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_KEYCLOAK_CLIENT_ID
+              value: {{ .Values.auth.clientId | quote }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_KEYCLOAK_SCOPE
+              value: {{ .Values.auth.scope | quote }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_KEYCLOAK_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.clientSecret.secretName | quote }}
+                  key: {{ .Values.auth.clientSecret.secretKey | quote }}
+            - name: FLUXNOVA_BPM_RUN_OAUTH2_IDENTITY_PROVIDER_GROUP_NAME_ATTRIBUTE
+              value: {{ .Values.auth.groupNameAttribute | quote }}
+            {{- if .Values.auth.adminAuth.enabled }}
+            - name: FLUXNOVA_BPM_RUN_ADMIN_AUTH_ENABLED
+              value: "true"
+            - name: FLUXNOVA_BPM_RUN_ADMIN_AUTH_GROUP_NAME
+              value: {{ .Values.auth.adminAuth.groupName | quote }}
+            {{- end }}
+            {{- /* TLS terminates at the ingress; trust X-Forwarded-* so the
+                   OIDC redirect_uri is built with the public https URL. */}}
+            - name: SERVER_FORWARD_HEADERS_STRATEGY
+              value: "framework"
             {{- end }}
           ports:
             - name: http
