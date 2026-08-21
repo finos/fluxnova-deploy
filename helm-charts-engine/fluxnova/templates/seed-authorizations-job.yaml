@@ -1,0 +1,75 @@
+{{- if and .Values.auth.enabled .Values.auth.seedAuthorizations.enabled -}}
+{{- $seed := .Values.auth.seedAuthorizations -}}
+{{- /*
+Post-install/post-upgrade hook: seed the default group's authorizations via
+the engine REST API. Each grant is created only if no authorization already
+exists for that (group, resourceType, resourceId), so re-runs are no-ops and
+grants tuned later in the webapp's Admin section are never overwritten.
+Relies on /engine-rest being reachable in-cluster without credentials (the
+sandbox's current posture); revisit when the engine-rest JWT follow-up lands.
+*/ -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "fluxnova.fullname" . }}-seed-auth
+  labels:
+    {{- include "fluxnova.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        {{- include "fluxnova.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: seed-auth
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed-authorizations
+          image: "{{ $seed.image.name }}:{{ $seed.image.tag }}"
+          imagePullPolicy: {{ $seed.image.pullPolicy }}
+          env:
+            - name: ENGINE_REST_URL
+              value: {{ $seed.engineRestUrl | quote }}
+            - name: GROUP_ID
+              value: {{ $seed.groupId | quote }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              echo "Waiting for engine REST at $ENGINE_REST_URL ..."
+              tries=0
+              until curl -sf -o /dev/null "$ENGINE_REST_URL/version"; do
+                tries=$((tries + 1))
+                if [ "$tries" -ge 48 ]; then
+                  echo "engine REST not reachable, giving up" >&2
+                  exit 1
+                fi
+                sleep 5
+              done
+              echo "Engine is up. Seeding authorizations for group '$GROUP_ID'."
+
+              grant() {
+                rtype="$1"; rid="$2"; perms="$3"
+                count=$(curl -sfG "$ENGINE_REST_URL/authorization/count" \
+                  --data-urlencode "groupIdIn=$GROUP_ID" \
+                  --data-urlencode "resourceType=$rtype" \
+                  --data-urlencode "resourceId=$rid" | tr -cd '0-9')
+                if [ "$count" = "0" ]; then
+                  curl -sfS -o /dev/null -X POST "$ENGINE_REST_URL/authorization" \
+                    -H 'Content-Type: application/json' \
+                    -d "{\"type\":1,\"groupId\":\"$GROUP_ID\",\"resourceType\":$rtype,\"resourceId\":\"$rid\",\"permissions\":$perms}"
+                  echo "granted: resourceType=$rtype resourceId=$rid permissions=$perms"
+                else
+                  echo "exists:  resourceType=$rtype resourceId=$rid (skipped)"
+                fi
+              }
+
+              {{- range $seed.grants }}
+              grant {{ .resourceType }} {{ .resourceId | quote }} '{{ toJson .permissions }}'
+              {{- end }}
+
+              echo "Authorization seeding complete."
+{{- end }}

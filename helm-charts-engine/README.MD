@@ -80,8 +80,13 @@ The chart deploys the official `finos/fluxnova-bpm-platform` Run image with its 
 OAuth2/OIDC security module activated (`--oauth2`) and configured against the Keycloak
 realm at `https://auth.fluxnova.finos.org/realms/fluxnova` (see `../helm-charts-keycloak/`).
 
-- Self-registered users land in the realm's `fluxnova-users` group; seed limited
-  authorizations for that group in the engine.
+- Self-registered users land in the realm's `fluxnova-users` group. A
+  post-install/post-upgrade Helm hook Job seeds that group's authorizations via
+  the engine REST API (`auth.seedAuthorizations` in `fluxnova/values.yaml`):
+  access to the Tasklist, Monitoring and Welcome applications (not Admin), and
+  full permissions on process definitions, process instances and tasks. Each
+  grant is created only if none exists yet for that group/resource, so grants
+  tuned later in the webapp's Admin section are never overwritten.
 - Members of `fluxnova-admin` get full admin rights via the Run image's built-in
   admin-auth group mapping (`auth.adminAuth.groupName`).
 - The OIDC client secret is read from the `fluxnova-oidc-clients` Kubernetes Secret
