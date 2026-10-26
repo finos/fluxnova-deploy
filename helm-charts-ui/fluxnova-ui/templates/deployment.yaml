@@ -42,7 +42,6 @@ spec:
             - name: {{ $name | quote }}
               value: {{ $value | quote }}
             {{- end }}
-
             {{- /* OIDC login against the shared Keycloak realm (see .Values.auth). */}}
             {{- if .Values.auth.enabled }}
             - name: FXN_AUTH_STRATEGY
@@ -64,6 +63,8 @@ spec:
                   name: {{ .Values.auth.existingSecret | quote }}
                   key: {{ .Values.auth.sessionSecretKey | quote }}
             {{- end }}
+            - name: FXN_CC_VERSION
+              value: {{ .Values.image.tag | quote }}
             - name: HOST_IP
               valueFrom:
                 fieldRef:
