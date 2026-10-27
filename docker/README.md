@@ -12,19 +12,20 @@ described in [EKS_CLUSTER.md](../EKS_CLUSTER.md) and the two Helm charts
 | `demo.fluxnova.finos.org` (engine + UI)    | `demo.fluxnova.local` -> `engine` / `control-center` |
 | `finos/fluxnova-bpm-platform` Run image, `--oauth2` | `engine` service, same image, oauth2 forced on |
 | Control Center `FXN_AUTH_STRATEGY=oidc`    | `control-center` service, same env var       |
-| `/engine-rest` left open                   | left open in `nginx/nginx.conf`              |
+| `/engine-rest` protected by Keycloak JWT    | JWT required in `x-fxn-identity-token`       |
 
 Nothing here changes application code — it's configuration only, same as the
 production plan.
 
 **Note on authorizations**: Fluxnova's authorization model lives in the
 engine's own tables, not in Keycloak. Self-registered users land in the
-`fluxnova-users` group with no permissions until something seeds engine
-authorizations for that group - the `seed` service (`seed/seed-authorizations.sh`)
-does this on every `docker compose up` (idempotent, skips grants that already
-exist). It calls the open `/engine-rest/authorization/create` endpoint to
-grant `fluxnova-users`:
+`fluxnova-users` group with no permissions until the `seed` service
+(`seed/seed-authorizations.sh`) creates the engine authorizations. On each
+`docker compose up`, the service obtains a Keycloak token and calls the
+JWT-protected `/engine-rest/authorization/create` endpoint. Seeding is
+idempotent and skips grants that already exist. It grants `fluxnova-users`:
 - webapp `ACCESS` to `tasklist`, `monitoring`, `welcome` (**not** `admin`)
+- `CREATE` on deployments, as required by Modeler
 - `ALL` permissions on process definitions, process instances and tasks
 
 `fluxnova-admin` needs no seeding - it already gets full access via the
@@ -109,9 +110,9 @@ Use the **Deploy diagram** dialog with REST endpoint
 Click **Log in**, then deploy. **Start instance** reuses the deployment
 endpoint and login. Modeler must trust `docker/certs/ca.crt` to reach the local
 HTTPS endpoints. Newly registered users belong to `fluxnova-users`; the seed
-job grants that group access to Tasklist and process definitions/instances.
-It also grants `CREATE` on all deployments, which Modeler needs to deploy BPMN
-files. Other resource types are not granted globally.
+job grants that group the webapp, process definition, process instance, task,
+and deployment permissions listed above. Other resource types are not granted
+globally.
 
 For a locally run Modeler on Windows, restart it from a PowerShell terminal
 with `NODE_EXTRA_CA_CERTS` set before starting the Electron app:
@@ -128,13 +129,13 @@ the login page itself shows a certificate warning.
 
 ## Notes / known gaps in this POC
 
-- **Keycloak's realm import does not support `${VAR}` substitution** - it's a
-  strict Jackson deserializer, so `docker/keycloak/realm-export.json` has
-  client secrets hardcoded (matching the `.env.example` defaults) and no SMTP
-  block. If you want email verification or social login, edit
-  `realm-export.json` directly (see the next two bullets), then recreate the
-  stack. The local Keycloak database is container-local: recreating Keycloak
-  deletes any self-registered users in that container.
+- **Keycloak's realm import does not support `${VAR}` substitution** - the
+  client secrets in `docker/keycloak/realm-export.json` must match the app
+  secrets in `.env` (defaults are documented in `.env.example`). If you change
+  them, update both places. The realm has no SMTP block; changes to SMTP or
+  identity providers require editing `realm-export.json` and recreating the
+  Keycloak container. Its database is container-local, so recreating Keycloak
+  deletes self-registered users.
 - **Internal vs. browser-facing OIDC endpoints**: the engine and Control
   Center both call Keycloak's token/userinfo/jwks endpoints directly at
   `http://keycloak:8080/...` (container-to-container), while only the
