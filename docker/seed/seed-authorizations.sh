@@ -4,53 +4,77 @@
 #
 # Grants:
 #   - Webapp ACCESS to tasklist, monitoring, welcome (NOT admin)
+#   - CREATE on all deployments
 #   - ALL permissions on process definitions, process instances and tasks
 #
 # The fluxnova-admin group needs no seeding here: it already gets full access
 # via the engine's built-in admin-auth property (FLUXNOVA_BPM_RUN_ADMIN_AUTH_*).
 set -eu
 
-ENGINE_URL="${ENGINE_REST_URL:-http://engine:8080/engine-rest}"
-GROUP_ID="${SEED_GROUP_ID:-fluxnova-users}"
+node <<'NODE'
+const engineUrl = process.env.ENGINE_REST_URL || 'http://engine:8080/engine-rest';
+const groupId = process.env.SEED_GROUP_ID || 'fluxnova-users';
 
-echo "Waiting for $ENGINE_URL to become available..."
-until curl -sf "$ENGINE_URL/engine" > /dev/null; do
-  sleep 2
-done
-
-# resourceType ids per org.finos.fluxnova.bpm.engine.authorization.Resources
-APPLICATION=0
-PROCESS_DEFINITION=6
-TASK=7
-PROCESS_INSTANCE=8
-
-grant_if_missing() {
-  resourceType="$1"
-  resourceId="$2"
-  permissionsJson="$3"
-  label="$4"
-
-  existing=$(curl -sf "$ENGINE_URL/authorization?groupIdIn=$GROUP_ID&resourceType=$resourceType&resourceId=$resourceId")
-  if printf '%s' "$existing" | grep -q '"id"'; then
-    echo "Already granted: $label"
-    return
-  fi
-
-  curl -sf -X POST "$ENGINE_URL/authorization/create" \
-    -H "Content-Type: application/json" \
-    -d "{\"type\":1,\"permissions\":$permissionsJson,\"groupId\":\"$GROUP_ID\",\"resourceType\":$resourceType,\"resourceId\":\"$resourceId\"}" \
-    > /dev/null
-  echo "Granted: $label"
+async function request(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status} ${await response.text()}`);
+  return response;
 }
 
-# Webapp access - tasklist, monitoring, welcome. Admin webapp deliberately excluded.
-grant_if_missing "$APPLICATION" "tasklist"   '["ACCESS"]' "tasklist webapp access"
-grant_if_missing "$APPLICATION" "monitoring" '["ACCESS"]' "monitoring webapp access"
-grant_if_missing "$APPLICATION" "welcome"    '["ACCESS"]' "welcome webapp access"
+async function grantIfMissing(token, resourceType, resourceId, permissions, label) {
+  const headers = { 'x-fxn-identity-token': token };
+  const query = new URLSearchParams({ groupIdIn: groupId, resourceType, resourceId });
+  const existing = await (await request(`${engineUrl}/authorization?${query}`, { headers })).json();
+  if (existing.some(authorization => authorization.id)) {
+    console.log(`Already granted: ${label}`);
+    return;
+  }
 
-# Full permissions on process definitions, process instances and tasks.
-grant_if_missing "$PROCESS_DEFINITION" "*" '["ALL"]' "ALL on process definitions"
-grant_if_missing "$PROCESS_INSTANCE"   "*" '["ALL"]' "ALL on process instances"
-grant_if_missing "$TASK"               "*" '["ALL"]' "ALL on tasks"
+  await request(`${engineUrl}/authorization/create`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 1, permissions, groupId, resourceType, resourceId })
+  });
+  console.log(`Granted: ${label}`);
+}
 
-echo "Seeding complete."
+(async () => {
+  console.log(`Waiting for ${engineUrl} to require authentication...`);
+  while (true) {
+    try {
+      const response = await fetch(`${engineUrl}/task`);
+      if (response.status === 401) break;
+      if (response.ok) throw new Error('Engine REST is not protected by JWT');
+    } catch (error) {
+      if (error.message === 'Engine REST is not protected by JWT') throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+
+  const body = new URLSearchParams({
+    grant_type: 'password',
+    client_id: process.env.SEED_CLIENT_ID,
+    client_secret: process.env.SEED_CLIENT_SECRET,
+    username: process.env.SEED_USERNAME,
+    password: process.env.SEED_PASSWORD
+  });
+  const tokenResponse = await request('http://keycloak:8080/realms/fluxnova/protocol/openid-connect/token', {
+    method: 'POST',
+    body
+  });
+  const { access_token: token } = await tokenResponse.json();
+  if (!token) throw new Error('Keycloak did not return an access token');
+
+  await grantIfMissing(token, 0, 'tasklist', ['ACCESS'], 'tasklist webapp access');
+  await grantIfMissing(token, 0, 'monitoring', ['ACCESS'], 'monitoring webapp access');
+  await grantIfMissing(token, 0, 'welcome', ['ACCESS'], 'welcome webapp access');
+  await grantIfMissing(token, 9, '*', ['CREATE'], 'CREATE on all deployments');
+  await grantIfMissing(token, 6, '*', ['ALL'], 'ALL on process definitions');
+  await grantIfMissing(token, 8, '*', ['ALL'], 'ALL on process instances');
+  await grantIfMissing(token, 7, '*', ['ALL'], 'ALL on tasks');
+  console.log('Seeding complete.');
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+NODE

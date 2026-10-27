@@ -84,16 +84,23 @@ realm at `https://auth.fluxnova.finos.org/realms/fluxnova` (see `../helm-charts-
   post-install/post-upgrade Helm hook Job seeds that group's authorizations via
   the engine REST API (`auth.seedAuthorizations` in `fluxnova/values.yaml`):
   access to the Tasklist, Monitoring and Welcome applications (not Admin), and
-  full permissions on process definitions, process instances and tasks. Each
-  grant is created only if none exists yet for that group/resource, so grants
-  tuned later in the webapp's Admin section are never overwritten.
+   `CREATE` on deployments plus full permissions on process definitions,
+   process instances and tasks. Each grant is created only if none exists yet
+   for that group/resource, so grants tuned later in the webapp's Admin section
+   are never overwritten.
+- Engine REST requires a Keycloak JWT with audience `fluxnova-engine`, carried
+   in the `x-fxn-identity-token` header. The Keycloak realm chart adds the
+   required audience and group claims to the Modeler and Control Center clients.
+- The seed Job obtains its token from the dedicated `fluxnova-seed` client.
+   Create `fluxnova-seed-user` with `username` and `password` keys for a
+   dedicated account in `fluxnova-admin`; add `FXN_SEED_CLIENT_SECRET` to the
+   `fluxnova-oidc-clients` Secret. Do not use a personal account for this job.
 - Members of `fluxnova-admin` get full admin rights via the Run image's built-in
   admin-auth group mapping (`auth.adminAuth.groupName`).
 - The OIDC client secret is read from the `fluxnova-oidc-clients` Kubernetes Secret
   (key `FXN_ENGINE_OIDC_CLIENT_SECRET`) — the same Secret that feeds the Keycloak
   realm import, so the values always agree.
-- Deploy Keycloak and create its secrets **before** enabling `auth.enabled` here,
-  otherwise the engine cannot resolve the issuer on startup.
+- Deploy Keycloak and create its secrets **before** enabling `auth.enabled` here.
 - To run unauthenticated (previous sandbox posture), set `auth.enabled=false`.
 
 All settings live under the `auth:` block in `fluxnova/values.yaml`.

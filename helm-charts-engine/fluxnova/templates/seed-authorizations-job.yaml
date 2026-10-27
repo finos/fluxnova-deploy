@@ -1,12 +1,9 @@
 {{- if and .Values.auth.enabled .Values.auth.seedAuthorizations.enabled -}}
 {{- $seed := .Values.auth.seedAuthorizations -}}
 {{- /*
-Post-install/post-upgrade hook: seed the default group's authorizations via
-the engine REST API. Each grant is created only if no authorization already
-exists for that (group, resourceType, resourceId), so re-runs are no-ops and
-grants tuned later in the webapp's Admin section are never overwritten.
-Relies on /engine-rest being reachable in-cluster without credentials (the
-sandbox's current posture); revisit when the engine-rest JWT follow-up lands.
+Post-install/post-upgrade hook: use a short-lived Keycloak user token to seed
+the default group's authorizations through the JWT-protected Engine REST API.
+Each grant is created only if it does not already exist.
 */ -}}
 apiVersion: batch/v1
 kind: Job
@@ -26,6 +23,10 @@ spec:
         {{- include "fluxnova.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: seed-auth
     spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       restartPolicy: Never
       containers:
         - name: seed-authorizations
@@ -34,42 +35,92 @@ spec:
           env:
             - name: ENGINE_REST_URL
               value: {{ $seed.engineRestUrl | quote }}
+            - name: KEYCLOAK_TOKEN_URL
+              value: {{ $seed.tokenUrl | quote }}
             - name: GROUP_ID
               value: {{ $seed.groupId | quote }}
-          command: ["/bin/sh", "-ec"]
+            - name: SEED_CLIENT_ID
+              value: {{ $seed.clientId | quote }}
+            - name: SEED_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $seed.clientSecret.secretName | quote }}
+                  key: {{ $seed.clientSecret.secretKey | quote }}
+            - name: SEED_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $seed.credentialsSecret.secretName | quote }}
+                  key: {{ $seed.credentialsSecret.usernameKey | quote }}
+            - name: SEED_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $seed.credentialsSecret.secretName | quote }}
+                  key: {{ $seed.credentialsSecret.passwordKey | quote }}
+          command: ["node", "-e"]
           args:
             - |
-              echo "Waiting for engine REST at $ENGINE_REST_URL ..."
-              tries=0
-              until curl -sf -o /dev/null "$ENGINE_REST_URL/version"; do
-                tries=$((tries + 1))
-                if [ "$tries" -ge 48 ]; then
-                  echo "engine REST not reachable, giving up" >&2
-                  exit 1
-                fi
-                sleep 5
-              done
-              echo "Engine is up. Seeding authorizations for group '$GROUP_ID'."
+              const engineUrl = process.env.ENGINE_REST_URL;
+              const groupId = process.env.GROUP_ID;
 
-              grant() {
-                rtype="$1"; rid="$2"; perms="$3"
-                count=$(curl -sfG "$ENGINE_REST_URL/authorization/count" \
-                  --data-urlencode "groupIdIn=$GROUP_ID" \
-                  --data-urlencode "resourceType=$rtype" \
-                  --data-urlencode "resourceId=$rid" | tr -cd '0-9')
-                if [ "$count" = "0" ]; then
-                  curl -sfS -o /dev/null -X POST "$ENGINE_REST_URL/authorization" \
-                    -H 'Content-Type: application/json' \
-                    -d "{\"type\":1,\"groupId\":\"$GROUP_ID\",\"resourceType\":$rtype,\"resourceId\":\"$rid\",\"permissions\":$perms}"
-                  echo "granted: resourceType=$rtype resourceId=$rid permissions=$perms"
-                else
-                  echo "exists:  resourceType=$rtype resourceId=$rid (skipped)"
-                fi
+              async function request(url, options) {
+                const response = await fetch(url, options);
+                if (!response.ok) {
+                  throw new Error(`${url}: HTTP ${response.status} ${await response.text()}`);
+                }
+                return response;
               }
 
-              {{- range $seed.grants }}
-              grant {{ .resourceType }} {{ .resourceId | quote }} '{{ toJson .permissions }}'
-              {{- end }}
+              async function main() {
+                let ready = false;
+                for (let attempt = 0; attempt < 48; attempt += 1) {
+                  try {
+                    const response = await fetch(`${engineUrl}/task`);
+                    if (response.status === 401) {
+                      ready = true;
+                      break;
+                    }
+                    if (response.ok) throw new Error('Engine REST is not protected by JWT');
+                  } catch (error) {
+                    if (error.message === 'Engine REST is not protected by JWT') throw error;
+                  }
+                  await new Promise(resolve => setTimeout(resolve, 5000));
+                }
+                if (!ready) throw new Error('Engine REST did not become ready');
 
-              echo "Authorization seeding complete."
+                const tokenResponse = await request(process.env.KEYCLOAK_TOKEN_URL, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                  body: new URLSearchParams({
+                    grant_type: 'password',
+                    client_id: process.env.SEED_CLIENT_ID,
+                    client_secret: process.env.SEED_CLIENT_SECRET,
+                    username: process.env.SEED_USERNAME,
+                    password: process.env.SEED_PASSWORD
+                  })
+                });
+                const { access_token: token } = await tokenResponse.json();
+                if (!token) throw new Error('Keycloak did not return an access token');
+
+                async function grantIfMissing(resourceType, resourceId, permissions) {
+                  const headers = { 'x-fxn-identity-token': token };
+                  const query = new URLSearchParams({ groupIdIn: groupId, resourceType, resourceId });
+                  const existing = await (await request(`${engineUrl}/authorization?${query}`, { headers })).json();
+                  if (existing.some(authorization => authorization.id)) return;
+                  await request(`${engineUrl}/authorization/create`, {
+                    method: 'POST',
+                    headers: { ...headers, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ type: 1, permissions, groupId, resourceType, resourceId })
+                  });
+                }
+
+              {{- range $seed.grants }}
+                await grantIfMissing({{ .resourceType }}, {{ .resourceId | quote }}, {{ toJson .permissions }});
+              {{- end }}
+                console.log('Authorization seeding complete.');
+              }
+
+              main().catch(error => {
+                console.error(error);
+                process.exitCode = 1;
+              });
 {{- end }}

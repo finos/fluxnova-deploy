@@ -15,9 +15,13 @@ auth:
   startupArgs:
     - "--oauth2"
 
-  # OIDC issuer (Keycloak realm) and client registered in the realm import
-  # (see helm-charts-keycloak/keycloak/values.yaml -> realm.clients.engine).
-  issuerUri: "https://auth.fluxnova.finos.org/realms/fluxnova"
+  # Keycloak endpoints used by the bundled OAuth2/OIDC module. Browser-facing
+  # authorization uses the public host; backend calls use the cluster service.
+  authorizationUri: "https://auth.fluxnova.finos.org/realms/fluxnova/protocol/openid-connect/auth"
+  tokenUri: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/token"
+  userInfoUri: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/userinfo"
+  jwkSetUri: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/certs"
+  userNameAttribute: "preferred_username"
   clientId: "fluxnova-engine"
   scope: "openid,profile,email"
 
@@ -30,6 +34,17 @@ auth:
   # Token claim carrying the user's Keycloak groups (set by the realm's
   # group-membership protocol mapper).
   groupNameAttribute: "groups"
+
+  # Protect Engine REST with the same JWT contract as the local Compose stack.
+  jwt:
+    enabled: true
+    issuer: "https://auth.fluxnova.finos.org/realms/fluxnova"
+    audience: "fluxnova-engine"
+    jwksUrl: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/certs"
+    headerName: "x-fxn-identity-token"
+    headerPrefix: ""
+    userClaimName: "preferred_username"
+    groupsClaimName: "groups"
 
   # Run's built-in admin-auth: members of this group get full admin
   # authorizations. Self-registered users land in the realm's default group
@@ -55,12 +70,22 @@ auth:
     engineRestUrl: "http://fluxnova-engine:8080/engine-rest"
 
     image:
-      name: curlimages/curl
-      tag: "8.9.1"
-      pullPolicy: IfNotPresent
+      name: finos/fluxnova-control-center
+      tag: latest
+      pullPolicy: Always
+
+    tokenUrl: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/token"
+    clientId: "fluxnova-seed"
+    clientSecret:
+      secretName: "fluxnova-oidc-clients"
+      secretKey: "FXN_SEED_CLIENT_SECRET"
+    credentialsSecret:
+      secretName: "fluxnova-seed-user"
+      usernameKey: "username"
+      passwordKey: "password"
 
     # resourceType ids: 0=APPLICATION, 6=PROCESS_DEFINITION, 7=TASK,
-    # 8=PROCESS_INSTANCE. type is implicitly 1 (GRANT).
+    # 8=PROCESS_INSTANCE, 9=DEPLOYMENT. type is implicitly 1 (GRANT).
     grants:
       # Webapp applications the group may open - deliberately excludes "admin".
       - resourceType: 0
@@ -72,6 +97,9 @@ auth:
       - resourceType: 0
         resourceId: "welcome"
         permissions: ["ACCESS"]
+      - resourceType: 9
+        resourceId: "*"
+        permissions: ["CREATE"]
       # Full permissions on process definitions, process instances and tasks.
       - resourceType: 6
         resourceId: "*"

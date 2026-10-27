@@ -129,7 +129,7 @@ kubectl port-forward -n fluxnova-ns pod/$POD 4000:4000
 | `imagePullSecrets` | `[]` | Pull secrets (needed for private Docker Hub images) |
 | `auth.enabled` | `true` | Enable native OIDC login (`FXN_AUTH_STRATEGY=oidc`) against the shared Keycloak realm |
 | `auth.issuer` | `https://auth.fluxnova.finos.org/realms/fluxnova` | OIDC issuer (see `../helm-charts-keycloak/`) |
-| `auth.existingSecret` | `fluxnova-oidc-clients` | Secret holding the OIDC client secret and session secret |
+| `auth.existingSecret` | `fluxnova-oidc-clients` | Secret holding the OIDC client secret, session secret, CSRF key and cookie keys |
 
 ---
 
@@ -138,7 +138,8 @@ kubectl port-forward -n fluxnova-ns pod/$POD 4000:4000
 With `auth.enabled=true` the Control Center logs users in via OIDC against the same Keycloak
 realm as the engine — one registration, shared SSO session. The user's token is forwarded to
 the engine per request, preserving per-user authorization and audit attribution. Deploy
-Keycloak and create the `fluxnova-oidc-clients` Secret first — see
+Keycloak and create the `fluxnova-oidc-clients` Secret with the configured
+client, session, CSRF and cookie keys first — see
 [`../helm-charts-keycloak/README.MD`](../helm-charts-keycloak/README.MD).
 
 ---

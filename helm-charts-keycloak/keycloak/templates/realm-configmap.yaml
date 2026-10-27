@@ -72,6 +72,17 @@ data:
           },
           "protocolMappers": [
             {
+              "name": "engine-audience",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "consentRequired": false,
+              "config": {
+                "included.custom.audience": "fluxnova-engine",
+                "id.token.claim": "true",
+                "access.token.claim": "true"
+              }
+            },
+            {
               "name": "groups",
               "protocol": "openid-connect",
               "protocolMapper": "oidc-group-membership-mapper",
@@ -104,6 +115,17 @@ data:
           },
           "protocolMappers": [
             {
+              "name": "engine-audience",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "consentRequired": false,
+              "config": {
+                "included.custom.audience": "fluxnova-engine",
+                "id.token.claim": "true",
+                "access.token.claim": "true"
+              }
+            },
+            {
               "name": "groups",
               "protocol": "openid-connect",
               "protocolMapper": "oidc-group-membership-mapper",
@@ -114,6 +136,103 @@ data:
                 "id.token.claim": "true",
                 "access.token.claim": "true",
                 "userinfo.token.claim": "true"
+              }
+            }
+          ]
+        }
+        {{- if .Values.realm.clients.modeler.enabled }},
+        {
+          "clientId": {{ .Values.realm.clients.modeler.clientId | quote }},
+          "name": "Fluxnova Modeler",
+          "protocol": "openid-connect",
+          "publicClient": true,
+          "standardFlowEnabled": true,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "redirectUris": {{ toJson .Values.realm.clients.modeler.redirectUris }},
+          "webOrigins": ["+"],
+          "attributes": { "pkce.code.challenge.method": "S256" },
+          "defaultClientScopes": ["web-origins", "profile", "roles", "email"],
+          "optionalClientScopes": ["offline_access"],
+          "protocolMappers": [
+            {
+              "name": "engine-audience",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "consentRequired": false,
+              "config": {
+                "included.custom.audience": "fluxnova-engine",
+                "id.token.claim": "true",
+                "access.token.claim": "true"
+              }
+            },
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "full.path": "false",
+                "claim.name": "groups",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true"
+              }
+            }
+          ]
+        }
+        {{- end }}
+        ,
+        {
+          "clientId": {{ .Values.realm.clients.seed.clientId | quote }},
+          "name": "Fluxnova Authorization Seeder",
+          "protocol": "openid-connect",
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "${FXN_SEED_CLIENT_SECRET}",
+          "standardFlowEnabled": false,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": true,
+          "serviceAccountsEnabled": false,
+          "fullScopeAllowed": true,
+          "defaultClientScopes": ["web-origins", "profile", "roles", "email"],
+          "protocolMappers": [
+            {
+              "name": "engine-audience",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "consentRequired": false,
+              "config": {
+                "included.custom.audience": "fluxnova-engine",
+                "id.token.claim": "true",
+                "access.token.claim": "true"
+              }
+            },
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "full.path": "false",
+                "claim.name": "groups",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true"
+              }
+            },
+            {
+              "name": "preferred_username",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-usermodel-attribute-mapper",
+              "consentRequired": false,
+              "config": {
+                "userinfo.token.claim": "true",
+                "user.attribute": "username",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "claim.name": "preferred_username",
+                "jsonType.label": "String"
               }
             }
           ]

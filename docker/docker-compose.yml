@@ -32,7 +32,15 @@ services:
       FLUXNOVA_RUN_OPTIONS: "--oauth2 --rest --webapps"
       FLUXNOVA_BPM_WEBAPP_APPLICATION_PATH: "/fluxnova-monitoring"
       FLUXNOVA_BPM_AUTHORIZATION_ENABLED: "true"
-      FLUXNOVA_BPM_RUN_AUTH_ENABLED: "false"
+      FLUXNOVA_BPM_RUN_AUTH_ENABLED: "true"
+      FLUXNOVA_BPM_RUN_AUTH_AUTHENTICATION: "jwt"
+      FLUXNOVA_BPM_JWT_JWKS_URL: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/certs"
+      FLUXNOVA_BPM_JWT_ISSUER: "https://auth.fluxnova.local/realms/fluxnova"
+      FLUXNOVA_BPM_JWT_AUDIENCE: "fluxnova-engine"
+      FLUXNOVA_BPM_JWT_HEADER_NAME: "x-fxn-identity-token"
+      FLUXNOVA_BPM_JWT_HEADER_PREFIX: ""
+      FLUXNOVA_BPM_JWT_USER_CLAIM_NAME: "preferred_username"
+      FLUXNOVA_BPM_JWT_GROUPS_CLAIM_NAME: "groups"
       FLUXNOVA_BPM_FILTER_CREATE: "All tasks"
 
       # Tomcat sits behind the nginx "ingress", which terminates TLS; without
@@ -76,9 +84,15 @@ services:
   # the admin webapp. fluxnova-admin needs no seeding; it's already covered
   # by the engine's admin-auth property.
   seed:
-    image: ${DOCKER_REGISTRY:-docker.io}/curlimages/curl:8.10.1
+    image: ${DOCKER_REGISTRY:-docker.io}/finos/fluxnova-control-center:latest
     depends_on:
       - engine
+      - keycloak
+    environment:
+      SEED_USERNAME: "demo-admin@fluxnova.local"
+      SEED_PASSWORD: "${SEED_ADMIN_PASSWORD:-demo-admin}"
+      SEED_CLIENT_ID: "fluxnova-control-center"
+      SEED_CLIENT_SECRET: "${CONTROL_CENTER_OIDC_CLIENT_SECRET:-control-center-secret}"
     volumes:
       - ./seed/seed-authorizations.sh:/seed.sh:ro
     entrypoint: ["sh", "/seed.sh"]

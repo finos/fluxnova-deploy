@@ -89,10 +89,42 @@ export DOCKER_REGISTRY=<your-registry>
   - `demo-user@fluxnova.local` / `demo-user` — member of `fluxnova-users` only
     (the default group new self-registered accounts land in), with the
     seeded/limited authorizations.
-- `https://demo.fluxnova.local/engine-rest/engine` is reachable without a
-  token, matching the site's current open-API posture.
+- Engine REST requires a Keycloak JWT in the `x-fxn-identity-token` header.
+  An anonymous request to `/engine-rest/task` returns 401; `/engine-rest/engine`
+  is a public discovery endpoint and does not test authentication.
 - Keycloak admin console: `https://auth.fluxnova.local` (`admin` / value of
   `KEYCLOAK_ADMIN_PASSWORD`, default `admin`).
+
+### Deploy from Modeler
+
+Use the **Deploy diagram** dialog with REST endpoint
+`https://demo.fluxnova.local/engine-rest` and **OpenID Connect** authentication:
+
+- Issuer URL: `https://auth.fluxnova.local/realms/fluxnova`
+- Client ID: `fluxnova-modeler` (public client, PKCE)
+- Scope: `openid profile offline_access`
+- Identity header name: `x-fxn-identity-token`
+- Identity header prefix: leave empty
+
+Click **Log in**, then deploy. **Start instance** reuses the deployment
+endpoint and login. Modeler must trust `docker/certs/ca.crt` to reach the local
+HTTPS endpoints. Newly registered users belong to `fluxnova-users`; the seed
+job grants that group access to Tasklist and process definitions/instances.
+It also grants `CREATE` on all deployments, which Modeler needs to deploy BPMN
+files. Other resource types are not granted globally.
+
+For a locally run Modeler on Windows, restart it from a PowerShell terminal
+with `NODE_EXTRA_CA_CERTS` set before starting the Electron app:
+
+```powershell
+$env:NODE_EXTRA_CA_CERTS = (Resolve-Path .\docker\certs\ca.crt).Path
+Set-Location C:\path\to\fluxnova-modeler
+npm start
+```
+
+Node does not necessarily use the browser's trusted certificates for OIDC
+discovery. Import the current CA certificate into the browser trust store if
+the login page itself shows a certificate warning.
 
 ## Notes / known gaps in this POC
 
@@ -100,8 +132,9 @@ export DOCKER_REGISTRY=<your-registry>
   strict Jackson deserializer, so `docker/keycloak/realm-export.json` has
   client secrets hardcoded (matching the `.env.example` defaults) and no SMTP
   block. If you want email verification or social login, edit
-  `realm-export.json` directly (see the next two bullets), then
-  `docker compose up -d --force-recreate keycloak`.
+  `realm-export.json` directly (see the next two bullets), then recreate the
+  stack. The local Keycloak database is container-local: recreating Keycloak
+  deletes any self-registered users in that container.
 - **Internal vs. browser-facing OIDC endpoints**: the engine and Control
   Center both call Keycloak's token/userinfo/jwks endpoints directly at
   `http://keycloak:8080/...` (container-to-container), while only the
@@ -127,6 +160,3 @@ export DOCKER_REGISTRY=<your-registry>
 - The known one-line SSO logout bug mentioned in the feature request is not
   patched here — logging out of Control Center may not fully clear the
   Keycloak session; re-verify once the upstream fix lands.
-- This POC leaves `/engine-rest` open, exactly like the current production
-  posture. The follow-up work (validating Keycloak JWTs on `/engine-rest`) is
-  out of scope until the upstream `engine-rest` JWT patch lands.

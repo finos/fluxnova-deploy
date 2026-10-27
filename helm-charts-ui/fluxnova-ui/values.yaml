@@ -17,6 +17,10 @@ auth:
   enabled: true
   strategy: "oidc"
   issuer: "https://auth.fluxnova.finos.org/realms/fluxnova"
+  authority: "https://auth.fluxnova.finos.org/realms/fluxnova"
+  authUrl: "https://auth.fluxnova.finos.org/realms/fluxnova/protocol/openid-connect/auth"
+  tokenUrl: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/token"
+  userInfoUrl: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/userinfo"
   clientId: "fluxnova-control-center"
   # Public URL of the site, used for the OIDC redirect callback.
   appUrl: "https://demo.fluxnova.finos.org"
@@ -25,6 +29,8 @@ auth:
   existingSecret: "fluxnova-oidc-clients"
   clientSecretKey: "FXN_CONTROL_CENTER_OIDC_CLIENT_SECRET"
   sessionSecretKey: "FXN_SESSION_SECRET"
+  csrfKeySecretKey: "FXN_CSRF_KEY"
+  cookieKeysSecretKey: "FXN_COOKIE_KEYS"
 
 ingress:
   # Set to true to create the Ingress resource as part of helm install/upgrade.
@@ -61,9 +67,8 @@ ingress:
     # Engine – REST API
     # The Spring/Fluxnova REST API stays at /engine-rest/... regardless of
     # the webapp path. Path forwarded unchanged to the pod.
-    # NOTE: intentionally left open (the site's current posture) so
-    # Modeler-based deployment keeps working. Closing it with per-user JWT
-    # validation is a follow-up gated on the upstream engine-rest JWT patch.
+    # JWT authentication is enforced by the Engine deployment; the ingress
+    # forwards the Modeler identity header unchanged.
     - path: /engine-rest
       pathType: Prefix
       serviceName: fluxnova-engine

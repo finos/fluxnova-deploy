@@ -30,9 +30,7 @@ spec:
           # The Spring/Fluxnova REST API is NOT affected by FLUXNOVA_BPM_WEBAPP_APPLICATION_PATH.
           # It stays at /engine-rest/... inside the pod regardless of the webapp path.
           # Path forwarded unchanged to the pod.
-          # Intentionally left open so Modeler-based deployment keeps working;
-          # per-user JWT validation is a follow-up gated on the upstream
-          # engine-rest JWT patch.
+          # Engine REST validates the Modeler's JWT identity header.
           - path: /engine-rest
             pathType: Prefix
             backend:

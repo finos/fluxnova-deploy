@@ -161,7 +161,9 @@ The engine maps this group to full admin authorizations via its admin-auth setti
   identified). Until the fix ships in the Run image, logging out of the engine webapp may
   not fully end the Keycloak session; users can end it at
   `https://auth.fluxnova.finos.org/realms/fluxnova/account/`.
-- **`/engine-rest` stays open** for now (the site's current posture) so Modeler-based
-  deployment keeps working. Closing it with per-user Keycloak JWT validation is a follow-up
-  gated on the upstream engine-rest JWT patch — Modeler already supports bearer auth and
-  the Control Center already forwards the logged-in user's token per request.
+- Engine REST now requires a Keycloak JWT in the `x-fxn-identity-token` header.
+  The realm import supplies `groups` and the `fluxnova-engine` audience to the
+  Modeler and Control Center clients. The Modeler client uses PKCE and permits
+  loopback redirects for the desktop application.
+- The authorization-seed Job uses the dedicated `fluxnova-seed` client and an
+  account in `fluxnova-admin`; configure its credentials in `fluxnova-seed-user`.

@@ -21,6 +21,11 @@ prompt = no
 O  = FINOS
 OU = Fluxnova Local Dev
 CN = Fluxnova Local CA
+
+[v3_ca]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
 EOF
 
 cat > "$certDir/server.cnf" <<'EOF'
@@ -35,13 +40,18 @@ OU = Fluxnova Local Dev
 CN = demo.fluxnova.local
 
 [v3_req]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
 subjectAltName = DNS:demo.fluxnova.local,DNS:auth.fluxnova.local,DNS:localhost,IP:127.0.0.1
 EOF
 
 echo "Generating local CA..."
-openssl genrsa -out "$certDir/ca.key" 4096
+if [ ! -f "$certDir/ca.key" ]; then
+  openssl genrsa -out "$certDir/ca.key" 4096
+fi
 openssl req -x509 -new -nodes -key "$certDir/ca.key" -sha256 -days 3650 \
-  -config "$certDir/ca.cnf" \
+  -config "$certDir/ca.cnf" -extensions v3_ca \
   -out "$certDir/ca.crt"
 
 echo "Generating server key + CSR..."

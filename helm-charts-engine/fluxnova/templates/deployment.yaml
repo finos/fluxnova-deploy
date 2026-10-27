@@ -66,8 +66,8 @@ spec:
             {{- if .Values.auth.enabled }}
             - name: FLUXNOVA_BPM_RUN_AUTH_ENABLED
               value: "true"
-            - name: SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_ISSUER_URI
-              value: {{ .Values.auth.issuerUri | quote }}
+            - name: FLUXNOVA_BPM_AUTHORIZATION_ENABLED
+              value: "true"
             - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_KEYCLOAK_PROVIDER
               value: "keycloak"
             - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_KEYCLOAK_CLIENT_ID
@@ -79,12 +79,40 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.auth.clientSecret.secretName | quote }}
                   key: {{ .Values.auth.clientSecret.secretKey | quote }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_AUTHORIZATION_URI
+              value: {{ .Values.auth.authorizationUri | quote }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_TOKEN_URI
+              value: {{ .Values.auth.tokenUri | quote }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_USER_INFO_URI
+              value: {{ .Values.auth.userInfoUri | quote }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_JWK_SET_URI
+              value: {{ .Values.auth.jwkSetUri | quote }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_USER_NAME_ATTRIBUTE
+              value: {{ .Values.auth.userNameAttribute | quote }}
             - name: FLUXNOVA_BPM_RUN_OAUTH2_IDENTITY_PROVIDER_GROUP_NAME_ATTRIBUTE
               value: {{ .Values.auth.groupNameAttribute | quote }}
+            {{- if .Values.auth.jwt.enabled }}
+            - name: FLUXNOVA_BPM_RUN_AUTH_AUTHENTICATION
+              value: "jwt"
+            - name: FLUXNOVA_BPM_JWT_JWKS_URL
+              value: {{ .Values.auth.jwt.jwksUrl | quote }}
+            - name: FLUXNOVA_BPM_JWT_ISSUER
+              value: {{ .Values.auth.jwt.issuer | quote }}
+            - name: FLUXNOVA_BPM_JWT_AUDIENCE
+              value: {{ .Values.auth.jwt.audience | quote }}
+            - name: FLUXNOVA_BPM_JWT_HEADER_NAME
+              value: {{ .Values.auth.jwt.headerName | quote }}
+            - name: FLUXNOVA_BPM_JWT_HEADER_PREFIX
+              value: {{ .Values.auth.jwt.headerPrefix | quote }}
+            - name: FLUXNOVA_BPM_JWT_USER_CLAIM_NAME
+              value: {{ .Values.auth.jwt.userClaimName | quote }}
+            - name: FLUXNOVA_BPM_JWT_GROUPS_CLAIM_NAME
+              value: {{ .Values.auth.jwt.groupsClaimName | quote }}
+            {{- end }}
             {{- if .Values.auth.adminAuth.enabled }}
             - name: FLUXNOVA_BPM_RUN_ADMIN_AUTH_ENABLED
               value: "true"
-            - name: FLUXNOVA_BPM_RUN_ADMIN_AUTH_GROUP_NAME
+            - name: FLUXNOVA_BPM_RUN_ADMIN_AUTH_ADMINISTRATOR_GROUP_NAME
               value: {{ .Values.auth.adminAuth.groupName | quote }}
             {{- end }}
             {{- /* TLS terminates at the ingress; trust X-Forwarded-* so the

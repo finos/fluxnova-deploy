@@ -40,6 +40,7 @@ database:
 # the realm import file (client secrets, SMTP password, social login apps):
 #   FXN_ENGINE_OIDC_CLIENT_SECRET          - engine OIDC client secret
 #   FXN_CONTROL_CENTER_OIDC_CLIENT_SECRET  - Control Center OIDC client secret
+#   FXN_SEED_CLIENT_SECRET                 - authorization seed client secret
 #   FXN_SMTP_PASSWORD                      - only if realm.smtp.enabled
 #   FXN_GITHUB_CLIENT_ID / FXN_GITHUB_CLIENT_SECRET - only if github broker enabled
 #   FXN_GOOGLE_CLIENT_ID / FXN_GOOGLE_CLIENT_SECRET - only if google broker enabled
@@ -84,6 +85,15 @@ realm:
     controlCenter:
       clientId: "fluxnova-control-center"
       # secret is resolved at import time from ${FXN_CONTROL_CENTER_OIDC_CLIENT_SECRET}
+    modeler:
+      enabled: true
+      clientId: "fluxnova-modeler"
+      redirectUris:
+        - "http://localhost:*"
+        - "http://127.0.0.1:*"
+    seed:
+      clientId: "fluxnova-seed"
+      # secret is resolved at import time from ${FXN_SEED_CLIENT_SECRET}
 
   # Outgoing mail for registration email verification / password reset.
   # Disabled until SMTP credentials are available; password is resolved at
