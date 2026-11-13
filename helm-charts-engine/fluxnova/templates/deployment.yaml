@@ -17,9 +17,14 @@ spec:
       {{- include "fluxnova.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
+      {{- if or .Values.auth.enabled .Values.podAnnotations }}
       annotations:
+        {{- if .Values.auth.enabled }}
+        checksum/startup-script: {{ include (print $.Template.BasePath "/startup-script-configmap.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- end }}
       labels:
         {{- include "fluxnova.selectorLabels" . | nindent 8 }}
@@ -37,6 +42,14 @@ spec:
             {{- toYaml .Values.securityContext | nindent 12 }}
           image: "{{ .Values.image.name }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+
+          {{- if .Values.auth.enabled }}
+          volumeMounts:
+            - name: startup-script
+              mountPath: /fluxnova/docker-script.sh
+              subPath: docker-script.sh
+              readOnly: true
+          {{- end }}
 
           {{- /* Activate the OAuth2/OIDC security module bundled in the Run image. */}}
           {{- if and .Values.auth.enabled .Values.auth.startupArgs }}
@@ -89,7 +102,7 @@ spec:
               value: {{ .Values.auth.jwkSetUri | quote }}
             - name: SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_USER_NAME_ATTRIBUTE
               value: {{ .Values.auth.userNameAttribute | quote }}
-            - name: FLUXNOVA_BPM_RUN_OAUTH2_IDENTITY_PROVIDER_GROUP_NAME_ATTRIBUTE
+            - name: FLUXNOVA_BPM_OAUTH2_IDENTITY_PROVIDER_GROUP_NAME_ATTRIBUTE
               value: {{ .Values.auth.groupNameAttribute | quote }}
             {{- if .Values.auth.jwt.enabled }}
             - name: FLUXNOVA_BPM_RUN_AUTH_AUTHENTICATION
@@ -126,6 +139,16 @@ spec:
               protocol: TCP
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+      {{- if .Values.auth.enabled }}
+      volumes:
+        - name: startup-script
+          configMap:
+            name: {{ include "fluxnova.fullname" . }}-startup-script
+            defaultMode: 0444
+            items:
+              - key: docker-script.sh
+                path: docker-script.sh
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

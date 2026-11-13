@@ -62,6 +62,9 @@ kubectl create secret generic fluxnova-oidc-clients \
   --from-literal=FXN_ENGINE_OIDC_CLIENT_SECRET="$(openssl rand -hex 32)" \
   --from-literal=FXN_CONTROL_CENTER_OIDC_CLIENT_SECRET="$(openssl rand -hex 32)" \
   --from-literal=FXN_SESSION_SECRET="$(openssl rand -hex 32)" \
+  --from-literal=FXN_CSRF_KEY="$(openssl rand -hex 32)" \
+  --from-literal=FXN_COOKIE_KEYS="$(openssl rand -hex 32)" \
+  --from-literal=FXN_SEED_CLIENT_SECRET="$(openssl rand -hex 32)" \
   -n fluxnova-ns
 ```
 

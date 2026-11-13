@@ -11,9 +11,12 @@ auth:
   # Set to false to run the engine unauthenticated (previous sandbox posture).
   enabled: true
 
-  # Startup arguments appended to the Run image entrypoint when enabled.
+  # Startup arguments passed through the chart-managed entrypoint override.
+  # It preserves DB/certificate setup and forwards these to start.sh.
   startupArgs:
     - "--oauth2"
+    - "--rest"
+    - "--webapps"
 
   # Keycloak endpoints used by the bundled OAuth2/OIDC module. Browser-facing
   # authorization uses the public host; backend calls use the cluster service.

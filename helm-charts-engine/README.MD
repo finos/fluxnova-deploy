@@ -77,8 +77,11 @@ This repository includes Helm charts for deploying the application using Kuberne
 ## Authentication (OIDC)
 
 The chart deploys the official `finos/fluxnova-bpm-platform` Run image with its bundled
-OAuth2/OIDC security module activated (`--oauth2`) and configured against the Keycloak
-realm at `https://auth.fluxnova.finos.org/realms/fluxnova` (see `../helm-charts-keycloak/`).
+OAuth2/OIDC security module activated (`--oauth2 --rest --webapps`) and configured against
+the Keycloak realm at `https://auth.fluxnova.finos.org/realms/fluxnova` (see
+`../helm-charts-keycloak/`). A chart-managed ConfigMap replaces the image's argument-ignoring
+entrypoint, preserves DB and certificate setup, and forwards the configured arguments to
+`start.sh`. The engine source image is unchanged.
 
 - Self-registered users land in the realm's `fluxnova-users` group. A
   post-install/post-upgrade Helm hook Job seeds that group's authorizations via
@@ -95,6 +98,16 @@ realm at `https://auth.fluxnova.finos.org/realms/fluxnova` (see `../helm-charts-
    Create `fluxnova-seed-user` with `username` and `password` keys for a
    dedicated account in `fluxnova-admin`; add `FXN_SEED_CLIENT_SECRET` to the
    `fluxnova-oidc-clients` Secret. Do not use a personal account for this job.
+   Create the account in the `fluxnova` realm, set a permanent password, and
+   join it to `fluxnova-admin` before installing/upgrading the engine chart,
+   because the seed Job runs as a Helm hook. Then create its Kubernetes Secret:
+
+   ```bash
+   kubectl create secret generic fluxnova-seed-user \
+      --from-literal=username='<seed-account-username>' \
+      --from-literal=password='<seed-account-password>' \
+      -n fluxnova-ns
+   ```
 - Members of `fluxnova-admin` get full admin rights via the Run image's built-in
   admin-auth group mapping (`auth.adminAuth.groupName`).
 - The OIDC client secret is read from the `fluxnova-oidc-clients` Kubernetes Secret
