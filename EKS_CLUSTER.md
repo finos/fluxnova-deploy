@@ -58,7 +58,23 @@ The token should have only the DNS permissions required for the dev zone. The Ke
 ## Certificate troubleshooting
 
 ```bash
-kubectl get certificates,certificaterequests,orders,challenges -A
-kubectl describe certificate -n <namespace>
-kubectl get events -n cert-manager --sort-by=.lastTimestamp
+export NAMESPACE=fluxnova-dev
+
+kubectl get clusterissuer letsencrypt-cloudflare
+kubectl get certificates,certificaterequests,orders,challenges -n "$NAMESPACE"
+kubectl describe certificate fluxnova-tls -n "$NAMESPACE"
+kubectl describe certificate keycloak-tls -n "$NAMESPACE"
+kubectl get events -n "$NAMESPACE" --sort-by=.lastTimestamp
 ```
+
+Check that the `letsencrypt-cloudflare` ClusterIssuer is Ready and that dev DNS points to the ingress load balancer before retrying issuance. To force a fresh certificate request in the isolated dev namespace, remove only its two chart-managed Certificates and TLS Secrets:
+
+```bash
+kubectl delete certificate fluxnova-tls keycloak-tls \
+  -n "$NAMESPACE" --ignore-not-found
+kubectl delete secret fluxnova-tls keycloak-tls \
+  -n "$NAMESPACE" --ignore-not-found
+kubectl get certificates,orders,challenges -n "$NAMESPACE" --watch
+```
+
+The chart Ingresses recreate the Certificates, and cert-manager generates new Order and Challenge names. Do not delete the shared `letsencrypt-cloudflare` ClusterIssuer or hard-code Order names for this reset. Deleting the TLS Secrets can briefly interrupt HTTPS, so use this only in the dedicated dev namespace.
