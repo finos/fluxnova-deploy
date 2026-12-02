@@ -3,6 +3,10 @@
 This directory contains the Helm chart for deploying **Keycloak** on the sandbox EKS cluster
 at `auth.fluxnova.finos.org`. Keycloak is the identity provider for the whole demo site:
 
+For a complete isolated dev deployment, including dev host overrides and the required chart
+order, follow the repository's [dev environment runbook](../DEV_ENVIRONMENT.md). This page
+contains Keycloak-specific secrets, realm, and identity-provider configuration.
+
 - **Self-registration** – visitors sign up with email/password (with email verification once
   SMTP is configured) or via GitHub/Google social login (once FINOS-owned OAuth apps exist).
 - **OIDC SSO across both UIs** – the engine webapp (`/fluxnova-monitoring`) and the Control
@@ -103,8 +107,10 @@ kubectl logs -n fluxnova-ns -l app=keycloak --tail=50   # look for "Imported rea
 curl -s https://auth.fluxnova.finos.org/realms/fluxnova/.well-known/openid-configuration | head
 ```
 
-Then deploy/upgrade the engine and Control Center charts (both have `auth.enabled=true` by
-default and point at `https://auth.fluxnova.finos.org/realms/fluxnova`).
+After Keycloak is healthy, create the dedicated seed account described in the engine chart
+guide before installing the engine. Then deploy the engine followed by the Control Center
+using the [dev environment runbook](../DEV_ENVIRONMENT.md). The charts default to the
+production hostnames, so override them for a separate dev environment.
 
 ---
 

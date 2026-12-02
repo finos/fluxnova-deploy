@@ -1,143 +1,64 @@
-# Creating the Fluxnova Sandbox Cluster on EKS
+# EKS Infrastructure for Fluxnova
 
-1. Make sure that `eksctl` and `aws` cli commands are installed
-```
-brew install eksctl awscli
-```
+This guide covers cluster and shared ingress prerequisites. For namespace setup, PostgreSQL, secrets, dev hostname overrides, and the correct Keycloak → engine → Control Center deployment sequence, follow the [dev environment runbook](DEV_ENVIRONMENT.md). Do not use the legacy engine-first deployment order from older instructions; the engine's authorization seed hook requires Keycloak and its seed account.
 
-2. Authenticate using AWS access and secret keys:
-```
-aws configure
-```
+## Create a development cluster
 
-3. Create the cluster with `eksctl`
-```
+Install the AWS CLI and `eksctl`, authenticate using your organization's approved AWS method, then choose a supported EKS version and node sizing appropriate for the test. This example keeps the environment separate from the shared sandbox:
+
+```bash
+export AWS_REGION=us-east-1
+export CLUSTER_NAME=fluxnova-dev
+export EKS_VERSION="<currently-supported-eks-version>"
+export NODE_TYPE="<approved-dev-instance-type>"
+
 eksctl create cluster \
-  --name fluxnova-sandbox-cluster \
-  --region us-east-1 \
-  --version 1.33 \
+  --name "$CLUSTER_NAME" \
+  --region "$AWS_REGION" \
+  --version "$EKS_VERSION" \
   --nodegroup-name standard-workers \
-  --node-type t3.xlarge \
-  --nodes 1 \
+  --node-type "$NODE_TYPE" \
+  --nodes 2 \
   --nodes-min 1 \
-  --nodes-max 1 \
-  --node-volume-size 100 \
+  --nodes-max 3 \
   --managed \
-  --with-oidc \
-  --ssh-access \
-  --ssh-public-key fluxnova-cluster-nodes
+  --with-oidc
+
+aws eks update-kubeconfig --region "$AWS_REGION" --name "$CLUSTER_NAME"
+kubectl get nodes
 ```
 
-4. Install docker-registry secret
-```
-kubectl create secret docker-registry ghcr-secret \
-     --docker-server=ghcr.io \
-     --docker-username=<github username> \
-     --docker-password=<github pat> \
-     --docker-email=<github email address>
-```
+Review expected AWS costs and required IAM permissions before creating the cluster. Configure node networking and security groups so workloads can reach the PostgreSQL databases without exposing database ports publicly.
 
-5. Create DB credentials secret (PostgreSQL)
+## Install shared ingress and certificate services
 
-Fluxnova's container entry script supports `DB_*` environment variables and maps them to Spring Boot datasource settings.
-Create a single Kubernetes Secret that contains all DB credential values.
+Install ingress-nginx and a version-pinned cert-manager release using your organization's approved versions. For ingress-nginx, the Helm chart can publish its load balancer address with:
 
-Replace the placeholders below with your Postgres connection details:
-
-```
-kubectl create secret generic fluxnova-db \
-  --from-literal=DB_URL='jdbc:postgresql://<db-host>:5432/<db-name>' \
-  --from-literal=DB_USERNAME='<db-username>' \
-  --from-literal=DB_PASSWORD='<db-password>' \
-  -n fluxnova-ns
-```
-
-To verify the secret exists:
-
-```
-kubectl describe secret fluxnova-db -n fluxnova-ns
-kubectl get secret fluxnova-db -n fluxnova-ns -o jsonpath='{.data}'
-```
-
-6. Install Nginx Ingress
-```
+```bash
 helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
 helm repo update
-
-helm install nginx-ingress ingress-nginx/ingress-nginx \
+helm upgrade --install nginx-ingress ingress-nginx/ingress-nginx \
   --namespace ingress-nginx --create-namespace \
   --set controller.publishService.enabled=true
 ```
 
-7. Install cert-manager
-```
-kubectl apply --validate=false -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.yaml
+Wait for the ingress controller to become ready and record its load balancer address. Install cert-manager following its version-specific Helm instructions and wait for its webhook to be ready.
 
-kubectl get pods -n cert-manager
-```
-Wait for the webhook pod to be Ready (`1/1`).
+Create DNS records for both dev hosts (`demo-dev...` and `auth-dev...`) pointing to the ingress load balancer. Create the Cloudflare token Secret in the `cert-manager` namespace, then install the repository's ClusterIssuer:
 
-8. Install fluxnova helm chart
-```
-cd helm-charts-engine
-helm install fluxnova --namespace fluxnova-ns --create-namespace ./fluxnova
-cd -
-```
-
-9. Configure with cloudflare
-```
+```bash
 kubectl create secret generic cloudflare-api-token-secret \
-  --from-literal=api-token=<Cloudflare API token> \
-  -n cert-manager
-
+  --from-literal=api-token='<cloudflare-dns-token>' \
+  --namespace cert-manager
 kubectl apply -f helm-charts-engine/cluster-issuer.yaml
-kubectl apply -f helm-charts-engine/certificate.yaml -n fluxnova-ns
-kubectl apply -f helm-charts-engine/ingress-tls.yaml -n fluxnova-ns
 ```
 
-10. Install Keycloak (identity provider)
+The token should have only the DNS permissions required for the dev zone. The Keycloak and UI Helm charts create their Ingress and request separate TLS certificates; do not apply the legacy standalone engine ingress alongside the UI chart's combined demo ingress.
 
-The demo site uses Keycloak at `auth.fluxnova.finos.org` for self-registration and OIDC SSO
-across the engine and Control Center UIs. Follow `helm-charts-keycloak/README.MD` to create
-the required secrets (`keycloak-admin`, `keycloak-db`, `fluxnova-oidc-clients`), apply the
-certificate, and install the chart:
+## Certificate troubleshooting
 
-```
-kubectl apply -f helm-charts-keycloak/certificate.yaml -n fluxnova-ns
-helm upgrade --install keycloak --namespace fluxnova-ns ./helm-charts-keycloak/keycloak
-```
-
-A DNS record for `auth.fluxnova.finos.org` must point at the nginx ingress load balancer
-(same target as `demo.fluxnova.finos.org`).
-
-11. (Legacy) Setup ingress basic auth
-
-> Superseded by Keycloak OIDC login (step 10). Kept for reference only.
-
-```
-htpasswd -c auth us3r
-kubectl create secret generic basic-auth  --from-file=auth
-```
-
-You should now be able to access https://demo.fluxnova.finos.org .
-
-## Cert manager debugging
-
-You can then watch the request as it flows through the various stages: certificates -> certificaterequests -> orders -> challenges.
-
-```
-kubectl get certificates -A
-kubectl get certificaterequests -A
-kubectl get orders -A
-kubectl get challenges -A
-```
-
-To reset cert manager setup:
-```
-kubectl delete -f helm-charts-engine/cluster-issuer.yaml
-kubectl delete -f helm-charts-engine/certificate.yaml
-kubectl delete -f helm-charts-engine/ingress-tls.yaml
-kubectl delete certificate fluxnova-tls -n fluxnova-ns
-kubectl delete certificaterequest fluxnova-tls -n fluxnova-ns
-kubectl delete order fluxnova-tls-1-2206662564 -n fluxnova-ns
+```bash
+kubectl get certificates,certificaterequests,orders,challenges -A
+kubectl describe certificate -n <namespace>
+kubectl get events -n cert-manager --sort-by=.lastTimestamp
 ```
