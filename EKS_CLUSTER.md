@@ -78,3 +78,92 @@ kubectl get certificates,orders,challenges -n "$NAMESPACE" --watch
 ```
 
 The chart Ingresses recreate the Certificates, and cert-manager generates new Order and Challenge names. Do not delete the shared `letsencrypt-cloudflare` ClusterIssuer or hard-code Order names for this reset. Deleting the TLS Secrets can briefly interrupt HTTPS, so use this only in the dedicated dev namespace.
+
+## Existing sandbox cluster maintenance
+
+The following procedures are specific to the existing `fluxnova-sandbox-cluster`; verify the cluster, node group, Kubernetes version, and maintenance window before running them.
+
+### Upgrade the control plane and node group
+
+The sandbox was originally created on Kubernetes 1.34 and is targeted for Kubernetes 1.35:
+
+```bash
+eksctl get cluster --name fluxnova-sandbox-cluster --region us-east-1
+kubectl get nodes -o wide
+
+eksctl upgrade cluster \
+  --name fluxnova-sandbox-cluster \
+  --region us-east-1 \
+  --version 1.35 \
+  --approve
+
+eksctl upgrade nodegroup \
+  --cluster fluxnova-sandbox-cluster \
+  --region us-east-1 \
+  --name standard-workers \
+  --kubernetes-version 1.35
+
+eksctl utils update-kube-proxy --cluster fluxnova-sandbox-cluster --region us-east-1 --approve
+eksctl utils update-coredns --cluster fluxnova-sandbox-cluster --region us-east-1 --approve
+eksctl utils update-aws-node --cluster fluxnova-sandbox-cluster --region us-east-1 --approve
+
+kubectl get nodes -o wide
+kubectl get pods -A
+```
+
+### Resize the node group
+
+Before downsizing from `t3.xlarge` to `t3.large` (4 vCPU / 16 GiB to 2 vCPU / 8 GiB), check current usage and allocatable capacity:
+
+```bash
+kubectl top nodes
+kubectl top pods -A --sort-by=memory
+kubectl describe node <node-name> | grep -A 5 "Allocated resources"
+```
+
+Managed node groups cannot be resized in place. Create a replacement node group, confirm its node is Ready and workloads are healthy, then drain and delete the old group:
+
+```bash
+eksctl create nodegroup \
+  --cluster fluxnova-sandbox-cluster \
+  --region us-east-1 \
+  --name standard-workers-t3large \
+  --node-type t3.large \
+  --nodes 1 \
+  --nodes-min 1 \
+  --nodes-max 1 \
+  --node-volume-size 100 \
+  --managed \
+  --ssh-access \
+  --ssh-public-key fluxnova-cluster-nodes
+
+kubectl get nodes -o wide
+eksctl delete nodegroup \
+  --cluster fluxnova-sandbox-cluster \
+  --region us-east-1 \
+  --name standard-workers \
+  --drain
+```
+
+### Resize the Aurora PostgreSQL instance
+
+Confirm current workload and instance details before changing the class. Take a manual snapshot first; applying the change immediately can cause a failover or restart, so coordinate an appropriate maintenance window:
+
+```bash
+aws rds describe-db-clusters \
+  --db-cluster-identifier fluxnova-sandbox-cluster \
+  --query 'DBClusters[0].DBClusterMembers'
+
+aws rds create-db-cluster-snapshot \
+  --db-cluster-identifier fluxnova-sandbox-cluster \
+  --db-cluster-snapshot-identifier fluxnova-pre-downsize-$(date +%Y%m%d)
+
+aws rds modify-db-instance \
+  --db-instance-identifier <writer-instance-id> \
+  --db-instance-class db.t4g.medium \
+  --apply-immediately
+
+aws rds describe-db-instances \
+  --db-instance-identifier <writer-instance-id> \
+  --query 'DBInstances[0].[DBInstanceStatus,DBInstanceClass]'
+```
