@@ -30,7 +30,37 @@ spec:
           # The Spring/Fluxnova REST API is NOT affected by FLUXNOVA_BPM_WEBAPP_APPLICATION_PATH.
           # It stays at /engine-rest/... inside the pod regardless of the webapp path.
           # Path forwarded unchanged to the pod.
+          # Engine REST validates the Modeler's JWT identity header.
           - path: /engine-rest
+            pathType: Prefix
+            backend:
+              service:
+                name: fluxnova-engine
+                port:
+                  number: 8080
+
+          # ── Engine – OIDC endpoints ──────────────────────────────────────────
+          # The engine's OAuth2/OIDC security module handles the
+          # authorization-code flow on these paths; they must reach the engine,
+          # not the UI catch-all.
+          - path: /oauth2
+            pathType: Prefix
+            backend:
+              service:
+                name: fluxnova-engine
+                port:
+                  number: 8080
+
+          - path: /login/oauth2
+            pathType: Prefix
+            backend:
+              service:
+                name: fluxnova-engine
+                port:
+                  number: 8080
+
+          # ── Engine – SSO logout handler ──────────────────────────────────────
+          - path: /logout
             pathType: Prefix
             backend:
               service:

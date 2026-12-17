@@ -42,6 +42,45 @@ spec:
             - name: {{ $name | quote }}
               value: {{ $value | quote }}
             {{- end }}
+            {{- /* OIDC login against the shared Keycloak realm (see .Values.auth). */}}
+            {{- if .Values.auth.enabled }}
+            - name: FXN_AUTH_STRATEGY
+              value: {{ .Values.auth.strategy | quote }}
+            - name: FXN_OIDC_ISSUER
+              value: {{ .Values.auth.issuer | quote }}
+            - name: FXN_OIDC_CLIENT_ID
+              value: {{ .Values.auth.clientId | quote }}
+            - name: FXN_PUBLIC_URL
+              value: {{ .Values.auth.appUrl | quote }}
+            - name: FXN_OIDC_AUTHORITY
+              value: {{ .Values.auth.authority | quote }}
+            - name: FXN_OIDC_AUTH_URL
+              value: {{ .Values.auth.authUrl | quote }}
+            - name: FXN_OIDC_TOKEN_URL
+              value: {{ .Values.auth.tokenUrl | quote }}
+            - name: FXN_OIDC_USERINFO_URL
+              value: {{ .Values.auth.userInfoUrl | quote }}
+            - name: FXN_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.existingSecret | quote }}
+                  key: {{ .Values.auth.clientSecretKey | quote }}
+            - name: FXN_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.existingSecret | quote }}
+                  key: {{ .Values.auth.sessionSecretKey | quote }}
+            - name: FXN_CSRF_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.existingSecret | quote }}
+                  key: {{ .Values.auth.csrfKeySecretKey | quote }}
+            - name: FXN_COOKIE_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.existingSecret | quote }}
+                  key: {{ .Values.auth.cookieKeysSecretKey | quote }}
+            {{- end }}
             - name: FXN_CC_VERSION
               value: {{ .Values.image.tag | quote }}
             - name: HOST_IP

@@ -3,6 +3,117 @@ env:
   FLUXNOVA_HOST: "fluxnova.example.com"
   FLUXNOVA_BPM_WEBAPP_APPLICATION_PATH: "/fluxnova-monitoring"
 
+# OIDC SSO against the Keycloak realm deployed from helm-charts-keycloak/.
+# The Run image bundles the OAuth2/OIDC security module; it is activated
+# with the --oauth2 startup argument and configured via the env vars
+# rendered from this block (see templates/deployment.yaml).
+auth:
+  # Set to false to run the engine unauthenticated (previous sandbox posture).
+  enabled: true
+
+  # Startup arguments passed through the chart-managed entrypoint override.
+  # It preserves DB/certificate setup and forwards these to start.sh.
+  startupArgs:
+    - "--oauth2"
+    - "--rest"
+    - "--webapps"
+
+  # Keycloak endpoints used by the bundled OAuth2/OIDC module. Browser-facing
+  # authorization uses the public host; backend calls use the cluster service.
+  authorizationUri: "https://auth.fluxnova.finos.org/realms/fluxnova/protocol/openid-connect/auth"
+  tokenUri: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/token"
+  userInfoUri: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/userinfo"
+  jwkSetUri: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/certs"
+  userNameAttribute: "preferred_username"
+  clientId: "fluxnova-engine"
+  scope: "openid,profile,email"
+
+  # Client secret read from a Kubernetes Secret - same Secret that feeds the
+  # Keycloak realm import, so the two always agree.
+  clientSecret:
+    secretName: "fluxnova-oidc-clients"
+    secretKey: "FXN_ENGINE_OIDC_CLIENT_SECRET"
+
+  # Token claim carrying the user's Keycloak groups (set by the realm's
+  # group-membership protocol mapper).
+  groupNameAttribute: "groups"
+
+  # Protect Engine REST with the same JWT contract as the local Compose stack.
+  jwt:
+    enabled: true
+    issuer: "https://auth.fluxnova.finos.org/realms/fluxnova"
+    audience: "fluxnova-engine"
+    jwksUrl: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/certs"
+    headerName: "x-fxn-identity-token"
+    headerPrefix: ""
+    userClaimName: "preferred_username"
+    groupsClaimName: "groups"
+
+  # Run's built-in admin-auth: members of this group get full admin
+  # authorizations. Self-registered users land in the realm's default group
+  # instead and only get the seeded, limited authorizations.
+  adminAuth:
+    enabled: true
+    groupName: "fluxnova-admin"
+
+  # Seed the limited authorizations for the self-registration default group.
+  # A post-install/post-upgrade Helm hook Job (templates/seed-authorizations-job.yaml)
+  # creates each grant via POST /engine-rest/authorization - only if no
+  # authorization already exists for that (group, resourceType, resourceId),
+  # so grants edited later in the webapp's Admin section are never overwritten.
+  # Grants persist in the engine database; the Job is a no-op on re-runs.
+  seedAuthorizations:
+    enabled: true
+
+    # Group receiving the grants - the Keycloak realm's default group
+    # (helm-charts-keycloak/keycloak/values.yaml -> realm.groups.default).
+    groupId: "fluxnova-users"
+
+    # Engine REST endpoint as reachable from inside the cluster.
+    engineRestUrl: "http://fluxnova-engine:8080/engine-rest"
+
+    image:
+      name: finos/fluxnova-control-center
+      tag: latest
+      pullPolicy: Always
+
+    tokenUrl: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/token"
+    clientId: "fluxnova-seed"
+    clientSecret:
+      secretName: "fluxnova-oidc-clients"
+      secretKey: "FXN_SEED_CLIENT_SECRET"
+    credentialsSecret:
+      secretName: "fluxnova-seed-user"
+      usernameKey: "username"
+      passwordKey: "password"
+
+    # resourceType ids: 0=APPLICATION, 6=PROCESS_DEFINITION, 7=TASK,
+    # 8=PROCESS_INSTANCE, 9=DEPLOYMENT. type is implicitly 1 (GRANT).
+    grants:
+      # Webapp applications the group may open - deliberately excludes "admin".
+      - resourceType: 0
+        resourceId: "tasklist"
+        permissions: ["ACCESS"]
+      - resourceType: 0
+        resourceId: "monitoring"
+        permissions: ["ACCESS"]
+      - resourceType: 0
+        resourceId: "welcome"
+        permissions: ["ACCESS"]
+      - resourceType: 9
+        resourceId: "*"
+        permissions: ["CREATE"]
+      # Full permissions on process definitions, process instances and tasks.
+      - resourceType: 6
+        resourceId: "*"
+        permissions: ["ALL"]
+      - resourceType: 8
+        resourceId: "*"
+        permissions: ["ALL"]
+      - resourceType: 7
+        resourceId: "*"
+        permissions: ["ALL"]
+
 # Database configuration.
 database:
   # Set to true to enable injection of DB_* env vars
@@ -14,7 +125,9 @@ database:
   driver: "org.postgresql.Driver"
 
 image:
-  name: finos/fluxnova-springboot-demo
+  # Official Run distribution - bundles the OAuth2/OIDC security module
+  # required by the auth block above (the springboot-demo image does not).
+  name: finos/fluxnova-bpm-platform
   tag: latest
   pullPolicy: Always
 

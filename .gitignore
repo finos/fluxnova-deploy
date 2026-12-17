@@ -1,1 +1,5 @@
 charts/**/charts
+
+# Local Keycloak POC generated secrets/certs
+docker/certs/
+docker/.env

@@ -9,6 +9,29 @@ env:
   PORT: "4000"
   FXN_OTEL_ENABLED: "false"
 
+# Native OIDC login against the same Keycloak realm as the engine - one
+# registration, shared SSO session. Rendered into FXN_* env vars in
+# templates/deployment.yaml.
+auth:
+  # Set to false to run the Control Center unauthenticated (previous posture).
+  enabled: true
+  strategy: "oidc"
+  issuer: "https://auth.fluxnova.finos.org/realms/fluxnova"
+  authority: "https://auth.fluxnova.finos.org/realms/fluxnova"
+  authUrl: "https://auth.fluxnova.finos.org/realms/fluxnova/protocol/openid-connect/auth"
+  tokenUrl: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/token"
+  userInfoUrl: "http://keycloak:8080/realms/fluxnova/protocol/openid-connect/userinfo"
+  clientId: "fluxnova-control-center"
+  # Public URL of the site, used for the OIDC redirect callback.
+  appUrl: "https://demo.fluxnova.finos.org"
+  # Client secret and session-cookie signing secret, read from the same
+  # Kubernetes Secret that feeds the Keycloak realm import.
+  existingSecret: "fluxnova-oidc-clients"
+  clientSecretKey: "FXN_CONTROL_CENTER_OIDC_CLIENT_SECRET"
+  sessionSecretKey: "FXN_SESSION_SECRET"
+  csrfKeySecretKey: "FXN_CSRF_KEY"
+  cookieKeysSecretKey: "FXN_COOKIE_KEYS"
+
 ingress:
   # Set to true to create the Ingress resource as part of helm install/upgrade.
   # When enabled, the standalone ingress-tls.yaml no longer needs to be applied manually.
@@ -44,7 +67,28 @@ ingress:
     # Engine – REST API
     # The Spring/Fluxnova REST API stays at /engine-rest/... regardless of
     # the webapp path. Path forwarded unchanged to the pod.
+    # JWT authentication is enforced by the Engine deployment; the ingress
+    # forwards the Modeler identity header unchanged.
     - path: /engine-rest
+      pathType: Prefix
+      serviceName: fluxnova-engine
+      servicePort: 8080
+
+    # Engine – OIDC endpoints
+    # The engine's OAuth2/OIDC security module handles the authorization-code
+    # flow on these paths; they must reach the engine, not the UI catch-all.
+    - path: /oauth2
+      pathType: Prefix
+      serviceName: fluxnova-engine
+      servicePort: 8080
+
+    - path: /login/oauth2
+      pathType: Prefix
+      serviceName: fluxnova-engine
+      servicePort: 8080
+
+    # Engine – SSO logout handler
+    - path: /logout
       pathType: Prefix
       serviceName: fluxnova-engine
       servicePort: 8080
@@ -59,7 +103,7 @@ ingress:
 
 
 image:
-  # Docker Hub image for the FluxNova Control Center UI
+  # Docker Hub image for the Fluxnova Control Center UI
   name: finos/fluxnova-control-center
   tag: latest
   pullPolicy: Always

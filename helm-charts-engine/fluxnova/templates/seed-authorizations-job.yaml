@@ -1,0 +1,126 @@
+{{- if and .Values.auth.enabled .Values.auth.seedAuthorizations.enabled -}}
+{{- $seed := .Values.auth.seedAuthorizations -}}
+{{- /*
+Post-install/post-upgrade hook: use a short-lived Keycloak user token to seed
+the default group's authorizations through the JWT-protected Engine REST API.
+Each grant is created only if it does not already exist.
+*/ -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "fluxnova.fullname" . }}-seed-auth
+  labels:
+    {{- include "fluxnova.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        {{- include "fluxnova.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: seed-auth
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      restartPolicy: Never
+      containers:
+        - name: seed-authorizations
+          image: "{{ $seed.image.name }}:{{ $seed.image.tag }}"
+          imagePullPolicy: {{ $seed.image.pullPolicy }}
+          env:
+            - name: ENGINE_REST_URL
+              value: {{ $seed.engineRestUrl | quote }}
+            - name: KEYCLOAK_TOKEN_URL
+              value: {{ $seed.tokenUrl | quote }}
+            - name: GROUP_ID
+              value: {{ $seed.groupId | quote }}
+            - name: SEED_CLIENT_ID
+              value: {{ $seed.clientId | quote }}
+            - name: SEED_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $seed.clientSecret.secretName | quote }}
+                  key: {{ $seed.clientSecret.secretKey | quote }}
+            - name: SEED_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $seed.credentialsSecret.secretName | quote }}
+                  key: {{ $seed.credentialsSecret.usernameKey | quote }}
+            - name: SEED_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $seed.credentialsSecret.secretName | quote }}
+                  key: {{ $seed.credentialsSecret.passwordKey | quote }}
+          command: ["node", "-e"]
+          args:
+            - |
+              const engineUrl = process.env.ENGINE_REST_URL;
+              const groupId = process.env.GROUP_ID;
+
+              async function request(url, options) {
+                const response = await fetch(url, options);
+                if (!response.ok) {
+                  throw new Error(`${url}: HTTP ${response.status} ${await response.text()}`);
+                }
+                return response;
+              }
+
+              async function main() {
+                let ready = false;
+                for (let attempt = 0; attempt < 48; attempt += 1) {
+                  try {
+                    const response = await fetch(`${engineUrl}/task`);
+                    if (response.status === 401) {
+                      ready = true;
+                      break;
+                    }
+                    if (response.ok) throw new Error('Engine REST is not protected by JWT');
+                  } catch (error) {
+                    if (error.message === 'Engine REST is not protected by JWT') throw error;
+                  }
+                  await new Promise(resolve => setTimeout(resolve, 5000));
+                }
+                if (!ready) throw new Error('Engine REST did not become ready');
+
+                const tokenResponse = await request(process.env.KEYCLOAK_TOKEN_URL, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                  body: new URLSearchParams({
+                    grant_type: 'password',
+                    client_id: process.env.SEED_CLIENT_ID,
+                    client_secret: process.env.SEED_CLIENT_SECRET,
+                    username: process.env.SEED_USERNAME,
+                    password: process.env.SEED_PASSWORD
+                  })
+                });
+                const { access_token: token } = await tokenResponse.json();
+                if (!token) throw new Error('Keycloak did not return an access token');
+
+                async function grantIfMissing(resourceType, resourceId, permissions) {
+                  const headers = { 'x-fxn-identity-token': token };
+                  const query = new URLSearchParams({ groupIdIn: groupId, resourceType, resourceId });
+                  const existing = await (await request(`${engineUrl}/authorization?${query}`, { headers })).json();
+                  if (existing.some(authorization => authorization.id)) return;
+                  await request(`${engineUrl}/authorization/create`, {
+                    method: 'POST',
+                    headers: { ...headers, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ type: 1, permissions, groupId, resourceType, resourceId })
+                  });
+                }
+
+              {{- range $seed.grants }}
+                await grantIfMissing({{ .resourceType }}, {{ .resourceId | quote }}, {{ toJson .permissions }});
+              {{- end }}
+                console.log('Authorization seeding complete.');
+              }
+
+              main().catch(error => {
+                console.error(error);
+                process.exitCode = 1;
+              });
+{{- end }}

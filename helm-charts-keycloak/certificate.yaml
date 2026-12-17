@@ -1,0 +1,16 @@
+# certificate.yaml
+# TLS certificate for the Keycloak identity provider (auth.fluxnova.finos.org).
+# Separate from the fluxnova-tls certificate used by demo.fluxnova.finos.org.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: keycloak-tls
+  namespace: fluxnova-ns
+spec:
+  secretName: keycloak-tls
+  issuerRef:
+    name: letsencrypt-cloudflare
+    kind: ClusterIssuer
+  commonName: auth.fluxnova.finos.org
+  dnsNames:
+    - auth.fluxnova.finos.org

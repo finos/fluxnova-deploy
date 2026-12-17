@@ -1,0 +1,290 @@
+{{- if .Values.realm.import -}}
+{{- /*
+Fluxnova realm, imported on first startup via `--import-realm`.
+Secret values (client secrets, SMTP password, social login apps) are never
+stored in this ConfigMap: the ${...} placeholders below are resolved by
+Keycloak at import time from the environment variables loaded from the
+`realmSecrets.envFromSecretName` Secret.
+Keycloak skips the import when the realm already exists - post-import realm
+changes must be made in the admin console (or by re-importing).
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "keycloak.fullname" . }}-realm
+  labels:
+    {{- include "keycloak.labels" . | nindent 4 }}
+data:
+  {{ .Values.realm.name }}-realm.json: |
+    {
+      "realm": {{ .Values.realm.name | quote }},
+      "displayName": {{ .Values.realm.displayName | quote }},
+      "enabled": true,
+      "sslRequired": "external",
+
+      "registrationAllowed": {{ .Values.realm.registration.enabled }},
+      "registrationEmailAsUsername": {{ .Values.realm.registration.emailAsUsername }},
+      "verifyEmail": {{ and .Values.realm.registration.verifyEmail .Values.realm.smtp.enabled }},
+      "resetPasswordAllowed": {{ .Values.realm.smtp.enabled }},
+      "loginWithEmailAllowed": true,
+      "duplicateEmailsAllowed": false,
+      "rememberMe": true,
+
+      "bruteForceProtected": {{ .Values.realm.bruteForceProtected }},
+      "failureFactor": 10,
+      "permanentLockout": false,
+      "waitIncrementSeconds": 60,
+      "maxFailureWaitSeconds": 900,
+      "minimumQuickLoginWaitSeconds": 60,
+      "quickLoginCheckMilliSeconds": 1000,
+      "maxDeltaTimeSeconds": 43200,
+
+      "groups": [
+        {
+          "name": {{ .Values.realm.groups.admin | quote }},
+          "path": {{ printf "/%s" .Values.realm.groups.admin | quote }}
+        },
+        {
+          "name": {{ .Values.realm.groups.default | quote }},
+          "path": {{ printf "/%s" .Values.realm.groups.default | quote }}
+        }
+      ],
+      "defaultGroups": [
+        {{ printf "/%s" .Values.realm.groups.default | quote }}
+      ],
+
+      "clients": [
+        {
+          "clientId": {{ .Values.realm.clients.engine.clientId | quote }},
+          "name": "Fluxnova Engine",
+          "protocol": "openid-connect",
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "${FXN_ENGINE_OIDC_CLIENT_SECRET}",
+          "standardFlowEnabled": true,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": false,
+          "redirectUris": [{{ printf "%s/*" .Values.realm.appUrl | quote }}],
+          "webOrigins": [{{ .Values.realm.appUrl | quote }}],
+          "attributes": {
+            "post.logout.redirect.uris": {{ printf "%s/*" .Values.realm.appUrl | quote }}
+          },
+          "protocolMappers": [
+            {
+              "name": "engine-audience",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "consentRequired": false,
+              "config": {
+                "included.custom.audience": "fluxnova-engine",
+                "id.token.claim": "true",
+                "access.token.claim": "true"
+              }
+            },
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "full.path": "false",
+                "claim.name": "groups",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true"
+              }
+            }
+          ]
+        },
+        {
+          "clientId": {{ .Values.realm.clients.controlCenter.clientId | quote }},
+          "name": "Fluxnova Control Center",
+          "protocol": "openid-connect",
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "${FXN_CONTROL_CENTER_OIDC_CLIENT_SECRET}",
+          "standardFlowEnabled": true,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": false,
+          "redirectUris": [{{ printf "%s/*" .Values.realm.appUrl | quote }}],
+          "webOrigins": [{{ .Values.realm.appUrl | quote }}],
+          "attributes": {
+            "post.logout.redirect.uris": {{ printf "%s/*" .Values.realm.appUrl | quote }}
+          },
+          "protocolMappers": [
+            {
+              "name": "engine-audience",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "consentRequired": false,
+              "config": {
+                "included.custom.audience": "fluxnova-engine",
+                "id.token.claim": "true",
+                "access.token.claim": "true"
+              }
+            },
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "full.path": "false",
+                "claim.name": "groups",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true"
+              }
+            }
+          ]
+        }
+        {{- if .Values.realm.clients.modeler.enabled }},
+        {
+          "clientId": {{ .Values.realm.clients.modeler.clientId | quote }},
+          "name": "Fluxnova Modeler",
+          "protocol": "openid-connect",
+          "publicClient": true,
+          "standardFlowEnabled": true,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "redirectUris": {{ toJson .Values.realm.clients.modeler.redirectUris }},
+          "webOrigins": ["+"],
+          "attributes": { "pkce.code.challenge.method": "S256" },
+          "defaultClientScopes": ["web-origins", "profile", "roles", "email"],
+          "optionalClientScopes": ["offline_access"],
+          "protocolMappers": [
+            {
+              "name": "engine-audience",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "consentRequired": false,
+              "config": {
+                "included.custom.audience": "fluxnova-engine",
+                "id.token.claim": "true",
+                "access.token.claim": "true"
+              }
+            },
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "full.path": "false",
+                "claim.name": "groups",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true"
+              }
+            }
+          ]
+        }
+        {{- end }}
+        ,
+        {
+          "clientId": {{ .Values.realm.clients.seed.clientId | quote }},
+          "name": "Fluxnova Authorization Seeder",
+          "protocol": "openid-connect",
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "${FXN_SEED_CLIENT_SECRET}",
+          "standardFlowEnabled": false,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": true,
+          "serviceAccountsEnabled": false,
+          "fullScopeAllowed": true,
+          "defaultClientScopes": ["web-origins", "profile", "roles", "email"],
+          "protocolMappers": [
+            {
+              "name": "engine-audience",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "consentRequired": false,
+              "config": {
+                "included.custom.audience": "fluxnova-engine",
+                "id.token.claim": "true",
+                "access.token.claim": "true"
+              }
+            },
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "consentRequired": false,
+              "config": {
+                "full.path": "false",
+                "claim.name": "groups",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true"
+              }
+            },
+            {
+              "name": "preferred_username",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-usermodel-attribute-mapper",
+              "consentRequired": false,
+              "config": {
+                "userinfo.token.claim": "true",
+                "user.attribute": "username",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "claim.name": "preferred_username",
+                "jsonType.label": "String"
+              }
+            }
+          ]
+        }
+      ]
+
+      {{- if .Values.realm.smtp.enabled }},
+      "smtpServer": {
+        "host": {{ .Values.realm.smtp.host | quote }},
+        "port": {{ .Values.realm.smtp.port | quote }},
+        "from": {{ .Values.realm.smtp.from | quote }},
+        "fromDisplayName": {{ .Values.realm.smtp.fromDisplayName | quote }},
+        "starttls": {{ .Values.realm.smtp.starttls | quote }},
+        "auth": {{ .Values.realm.smtp.auth | quote }},
+        "user": {{ .Values.realm.smtp.user | quote }},
+        "password": "${FXN_SMTP_PASSWORD}"
+      }
+      {{- end }}
+
+      {{- if or .Values.realm.identityProviders.github.enabled .Values.realm.identityProviders.google.enabled }},
+      "identityProviders": [
+        {{- if .Values.realm.identityProviders.github.enabled }}
+        {
+          "alias": "github",
+          "providerId": "github",
+          "enabled": true,
+          "trustEmail": false,
+          "storeToken": false,
+          "firstBrokerLoginFlowAlias": "first broker login",
+          "config": {
+            "clientId": "${FXN_GITHUB_CLIENT_ID}",
+            "clientSecret": "${FXN_GITHUB_CLIENT_SECRET}",
+            "defaultScope": "user:email"
+          }
+        }{{ if .Values.realm.identityProviders.google.enabled }},{{ end }}
+        {{- end }}
+        {{- if .Values.realm.identityProviders.google.enabled }}
+        {
+          "alias": "google",
+          "providerId": "google",
+          "enabled": true,
+          "trustEmail": true,
+          "storeToken": false,
+          "firstBrokerLoginFlowAlias": "first broker login",
+          "config": {
+            "clientId": "${FXN_GOOGLE_CLIENT_ID}",
+            "clientSecret": "${FXN_GOOGLE_CLIENT_SECRET}",
+            "defaultScope": "openid profile email"
+          }
+        }
+        {{- end }}
+      ]
+      {{- end }}
+    }
+{{- end }}

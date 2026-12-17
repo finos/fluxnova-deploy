@@ -1,0 +1,11 @@
+{{- if .Values.auth.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "fluxnova.fullname" . }}-startup-script
+  labels:
+    {{- include "fluxnova.labels" . | nindent 4 }}
+data:
+  docker-script.sh: |-
+{{ .Files.Get "scripts/docker-script.sh" | indent 4 }}
+{{- end }}
